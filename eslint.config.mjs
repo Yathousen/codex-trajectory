@@ -9,7 +9,7 @@ import tseslint from "typescript-eslint";
 
 const eslintConfig = defineConfig([
   globalIgnores([
-    ".next/**",
+    "**/.next/**",
     "dist/**",
     "out/**",
     "build/**",
@@ -31,6 +31,9 @@ const eslintConfig = defineConfig([
       },
     },
     settings: {
+      next: {
+        rootDir: "apps/web",
+      },
       react: {
         version: "detect",
       },

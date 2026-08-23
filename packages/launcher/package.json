@@ -1,0 +1,13 @@
+{
+  "name": "@codex-trajectory/launcher",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "codex-trajectory": "./src/launch.mjs"
+  },
+  "dependencies": {
+    "@codex-trajectory/shared": "*",
+    "@codex-trajectory/web": "*"
+  }
+}

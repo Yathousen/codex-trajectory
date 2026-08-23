@@ -1,0 +1,19 @@
+{
+  "name": "@codex-trajectory/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./browser-capability": "./src/browser-capability.ts",
+    "./classify": "./src/classify.ts",
+    "./launch-protocol": "./src/launch-protocol.mjs",
+    "./range-reader": "./src/range-reader.ts",
+    "./text": "./src/text.ts",
+    "./token-usage": "./src/token-usage.ts",
+    "./trajectory-model": "./src/trajectory-model.ts",
+    "./types": "./src/types.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit --incremental false"
+  }
+}

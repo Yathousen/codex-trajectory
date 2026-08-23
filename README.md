@@ -6,8 +6,19 @@ browser memory.
 
 ![Codex Trajectory displaying a five-turn sample rollout with reasoning, tool calls, token usage, and record details](docs/codex-trajectory.png)
 
-This repository is a standalone local application. A future Codex skill or plugin can use the same
-CLI path interface to launch it for the current task.
+This repository is an npm monorepo. It keeps the local web application, reusable trajectory code,
+launcher, and Codex plugin package separate. The plugin package currently contains its manifest;
+future plugin components can call the existing launcher with a rollout path for the current task.
+
+## Repository layout
+
+| Path | Responsibility |
+| --- | --- |
+| `apps/web` | Next.js frontend and loopback-only API routes |
+| `packages/shared` | Codex record types, classification, range reading, display helpers, and launch protocol |
+| `packages/launcher` | CLI argument handling, Next.js process lifecycle, and private browser handoff |
+| `plugins/codex-trajectory` | Codex plugin manifest and future plugin-owned components |
+| `fixtures` | Anonymized rollout data used by the demo and tests |
 
 ## What it shows
 
@@ -169,6 +180,8 @@ npm run typecheck
 npm test
 npm run build
 ```
+
+Run these commands from the repository root. npm installs one lockfile for every workspace.
 
 Tests use temporary synthetic rollouts and the anonymized fixture. CI runs the same checks plus a
 production dependency audit. Dependabot checks npm packages weekly and GitHub Actions monthly.

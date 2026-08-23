@@ -11,6 +11,10 @@ npm run demo
 
 The demo uses the anonymized fixture in `fixtures/sample-rollout.jsonl`.
 
+Keep code in the workspace that owns it: the Next.js UI and API live in `apps/web`, reusable rollout
+logic lives in `packages/shared`, launcher behavior lives in `packages/launcher`, and Codex plugin
+components live in `plugins/codex-trajectory`.
+
 ## Before opening a pull request
 
 Run each check and fix any failure:
