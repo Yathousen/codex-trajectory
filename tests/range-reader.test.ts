@@ -1,11 +1,21 @@
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import type { Server } from "node:http";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { GET as readinessGet } from "../app/api/ready/route";
-import { GET as proxyGet } from "../app/api/thread-data/route";
+import { GET as threadDataGet, HEAD as threadDataHead } from "../app/api/thread-data/route";
 import { BROWSER_CAPABILITY_HEADER } from "../lib/browser-capability";
 import { classifyCodexRecord } from "../lib/codex/classify";
 import { CodexRangeReader, fetchRecord, fetchSourceMetadata } from "../lib/codex/range-reader";
@@ -18,28 +28,25 @@ import {
   schemaSummary,
 } from "../lib/codex/text";
 import { mergeTrajectoryEventWindow } from "../lib/codex/trajectory-model";
-import { resolveDesktopOpener } from "../server/desktop-opener.mjs";
+import { resetRolloutSourceForTests } from "../lib/server/rollout-source";
 import {
   LAUNCH_READY_HEADER,
   LAUNCH_READY_TOKEN_ENV,
   UI_HOST_ENV,
+  createPrivateBrowserHandoff,
   createUiHostname,
   isUiHostname,
-  selectUiPort,
-} from "../server/launch-protocol.mjs";
-import {
-  NEXT_RUNNER_ENTRYPOINT,
-  resolveCallerPath,
-  SOURCE_SERVER_ENTRYPOINT,
-  VIEWER_ROOT,
-} from "../server/launcher-paths.mjs";
-import {
-  createPrivateBrowserHandoff,
+  resolveDesktopOpener,
+  resolveRolloutConfig,
   sanitizedOpenerEnvironment,
-} from "../server/private-browser-handoff.mjs";
-import { createCodexSourceServer } from "../server/source-server.mjs";
+  selectUiPort,
+} from "../server/local-launch-security.mjs";
 
-const SOURCE_TOKEN = "source-test-token-0123456789abcdef";
+const VIEWER_ROOT = fileURLToPath(new URL("../", import.meta.url));
+const NEXT_CLI_ENTRYPOINT = fileURLToPath(
+  new URL("../node_modules/next/dist/bin/next", import.meta.url),
+);
+
 const BROWSER_TOKEN = "browser-test-token-0123456789abcdef";
 const READY_TOKEN = "ready-test-token-0123456789abcdef";
 const UI_PORT = 3210;
@@ -48,31 +55,36 @@ const nativeFetch = globalThis.fetch;
 const originalEnvironment = {
   browserToken: process.env.CODEX_TRAJECTORY_BROWSER_TOKEN,
   readyToken: process.env.CODEX_TRAJECTORY_READY_TOKEN,
-  sourcePort: process.env.CODEX_TRAJECTORY_SOURCE_PORT,
-  sourceToken: process.env.CODEX_TRAJECTORY_SOURCE_TOKEN,
+  rolloutPath: process.env.CODEX_ROLLOUT_PATH,
   uiPort: process.env.CODEX_TRAJECTORY_UI_PORT,
   uiHost: process.env.CODEX_TRAJECTORY_UI_HOST,
 };
-const servers: Server[] = [];
 const temporaryDirectories: string[] = [];
 
 beforeEach(() => {
-  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-    const headers = new Headers(init?.headers);
-    headers.set("X-Codex-Trajectory-Token", SOURCE_TOKEN);
-    return nativeFetch(input, { ...init, headers });
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const inputUrl = input instanceof Request ? input.url : input.toString();
+    const url = new URL(inputUrl, `http://${UI_HOST}:${UI_PORT}`);
+    if (url.pathname !== "/api/thread-data") return nativeFetch(input, init);
+
+    const headers = new Headers(input instanceof Request ? input.headers : undefined);
+    for (const [name, value] of new Headers(init?.headers)) headers.set(name, value);
+    headers.set("Host", `${UI_HOST}:${UI_PORT}`);
+    headers.set("Origin", `http://${UI_HOST}:${UI_PORT}`);
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    const request = new NextRequest(url, { headers, method });
+    return method === "HEAD" ? threadDataHead(request) : threadDataGet(request);
   }) as typeof fetch;
 });
 
-afterEach(async () => {
+afterEach(() => {
   globalThis.fetch = nativeFetch;
+  resetRolloutSourceForTests();
   restoreEnvironment("CODEX_TRAJECTORY_BROWSER_TOKEN", originalEnvironment.browserToken);
   restoreEnvironment("CODEX_TRAJECTORY_READY_TOKEN", originalEnvironment.readyToken);
-  restoreEnvironment("CODEX_TRAJECTORY_SOURCE_PORT", originalEnvironment.sourcePort);
-  restoreEnvironment("CODEX_TRAJECTORY_SOURCE_TOKEN", originalEnvironment.sourceToken);
+  restoreEnvironment("CODEX_ROLLOUT_PATH", originalEnvironment.rolloutPath);
   restoreEnvironment("CODEX_TRAJECTORY_UI_PORT", originalEnvironment.uiPort);
   restoreEnvironment(UI_HOST_ENV, originalEnvironment.uiHost);
-  await Promise.all(servers.splice(0).map(server => new Promise<void>(resolve => server.close(() => resolve()))));
   for (const directory of temporaryDirectories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
@@ -89,27 +101,12 @@ function createTemporaryRollout(contents: string) {
   return rolloutPath;
 }
 
-async function startServer(rolloutPath: string) {
-  const server = createCodexSourceServer({ rolloutPath, sourceToken: SOURCE_TOKEN });
-  servers.push(server);
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const address = server.address();
-  if (!address || typeof address === "string") throw new Error("The test source server did not expose a TCP address.");
-  return {
-    endpoint: `http://127.0.0.1:${address.port}/thread-data`,
-    port: address.port,
-  };
-}
-
-function configureBrowserBroker(sourcePort: number) {
+function configureRoute(rolloutPath: string) {
+  process.env.CODEX_ROLLOUT_PATH = rolloutPath;
   process.env.CODEX_TRAJECTORY_BROWSER_TOKEN = BROWSER_TOKEN;
-  process.env.CODEX_TRAJECTORY_SOURCE_PORT = String(sourcePort);
-  process.env.CODEX_TRAJECTORY_SOURCE_TOKEN = SOURCE_TOKEN;
   process.env.CODEX_TRAJECTORY_UI_PORT = String(UI_PORT);
   process.env[UI_HOST_ENV] = UI_HOST;
+  return { endpoint: `http://${UI_HOST}:${UI_PORT}/api/thread-data` };
 }
 
 function userRecord(index: number, padding = "") {
@@ -133,7 +130,7 @@ describe("CodexRangeReader", () => {
     const lines = Array.from({ length: 130 }, (_, index) => userRecord(index, "x".repeat(3_200)));
     const contents = `${lines.join("\n")}\n`;
     expect(Buffer.byteLength(contents)).toBeGreaterThan(384 * 1024);
-    const { endpoint } = await startServer(createTemporaryRollout(contents));
+    const { endpoint } = configureRoute(createTemporaryRollout(contents));
     const reader = new CodexRangeReader(await sourceMetadata(endpoint), readerOptions());
 
     const events = [];
@@ -148,7 +145,7 @@ describe("CodexRangeReader", () => {
   test("holds an appended partial line until its newline arrives", async () => {
     const firstLine = userRecord(0);
     const rolloutPath = createTemporaryRollout(`${firstLine}\n`);
-    const { endpoint } = await startServer(rolloutPath);
+    const { endpoint } = configureRoute(rolloutPath);
     const reader = new CodexRangeReader(await sourceMetadata(endpoint), readerOptions());
     const nextLine = userRecord(1);
     const splitAt = Math.floor(nextLine.length / 2);
@@ -168,7 +165,7 @@ describe("CodexRangeReader", () => {
     const splitAt = Math.floor(nextLine.length / 2);
     const prefix = `${firstLine}\n${nextLine.slice(0, splitAt)}`;
     const rolloutPath = createTemporaryRollout(prefix);
-    const { endpoint } = await startServer(rolloutPath);
+    const { endpoint } = configureRoute(rolloutPath);
     const reader = new CodexRangeReader(await sourceMetadata(endpoint), readerOptions());
 
     const initial = (await reader.readOlderPage(10)).reverse();
@@ -191,7 +188,7 @@ describe("CodexRangeReader", () => {
     const firstLine = userRecord(0);
     const oversizedPartial = userRecord(1, "x".repeat(2_048));
     const rolloutPath = createTemporaryRollout(`${firstLine}\n${oversizedPartial}`);
-    const { endpoint } = await startServer(rolloutPath);
+    const { endpoint } = configureRoute(rolloutPath);
     const reader = new CodexRangeReader(
       await sourceMetadata(endpoint),
       readerOptions({ maxRecordBytes: 512, maxPageBytes: 1_024, maxPageScanBytes: 512 }),
@@ -216,7 +213,7 @@ describe("CodexRangeReader", () => {
   test("assembles a record larger than the server range limit", async () => {
     const message = "z".repeat(1024 * 1024 + 2_000);
     const line = userRecord(0, message);
-    const { endpoint } = await startServer(createTemporaryRollout(`${line}\n`));
+    const { endpoint } = configureRoute(createTemporaryRollout(`${line}\n`));
 
     const recordBytes = Buffer.byteLength(line);
     const record = await fetchRecord(BROWSER_TOKEN, endpoint, { start: 0, end: recordBytes }, recordBytes);
@@ -228,7 +225,7 @@ describe("CodexRangeReader", () => {
     const oldLine = userRecord(0);
     const oversizedLine = userRecord(1, "x".repeat(4_096));
     const newLine = userRecord(2);
-    const { endpoint } = await startServer(createTemporaryRollout(`${oldLine}\n${oversizedLine}\n${newLine}\n`));
+    const { endpoint } = configureRoute(createTemporaryRollout(`${oldLine}\n${oversizedLine}\n${newLine}\n`));
     const reader = new CodexRangeReader(
       await sourceMetadata(endpoint),
       readerOptions({ maxRecordBytes: 512 }),
@@ -246,7 +243,7 @@ describe("CodexRangeReader", () => {
 
   test("turns a newline-free oversized file into one bounded placeholder", async () => {
     const oversizedLine = userRecord(0, "x".repeat(4_096));
-    const { endpoint } = await startServer(createTemporaryRollout(oversizedLine));
+    const { endpoint } = configureRoute(createTemporaryRollout(oversizedLine));
     const reader = new CodexRangeReader(
       await sourceMetadata(endpoint),
       readerOptions({ maxRecordBytes: 512, maxPageBytes: 1_024, maxPageScanBytes: 1_024 }),
@@ -266,7 +263,7 @@ describe("CodexRangeReader", () => {
 
   test("discards an oversized appended line and resumes at the next newline", async () => {
     const rolloutPath = createTemporaryRollout(`${userRecord(0)}\n`);
-    const { endpoint } = await startServer(rolloutPath);
+    const { endpoint } = configureRoute(rolloutPath);
     const reader = new CodexRangeReader(
       await sourceMetadata(endpoint),
       readerOptions({ maxRecordBytes: 512 }),
@@ -341,7 +338,7 @@ describe("CodexRangeReader", () => {
 
   test("bounds each reverse page by aggregate record bytes", async () => {
     const lines = Array.from({ length: 4 }, (_, index) => userRecord(index, "x".repeat(300)));
-    const { endpoint } = await startServer(createTemporaryRollout(`${lines.join("\n")}\n`));
+    const { endpoint } = configureRoute(createTemporaryRollout(`${lines.join("\n")}\n`));
     const reader = new CodexRangeReader(
       await sourceMetadata(endpoint),
       readerOptions({ maxRecordBytes: 512, maxPageBytes: 600, maxPageScanBytes: 4_096 }),
@@ -358,7 +355,7 @@ describe("CodexRangeReader", () => {
 
   test("bounds append batches by bytes and record count", async () => {
     const rolloutPath = createTemporaryRollout(`${userRecord(0)}\n`);
-    const { endpoint } = await startServer(rolloutPath);
+    const { endpoint } = configureRoute(rolloutPath);
     const reader = new CodexRangeReader(
       await sourceMetadata(endpoint),
       readerOptions({ maxAppendBytes: 512, maxAppendRecords: 2 }),
@@ -381,7 +378,7 @@ describe("CodexRangeReader", () => {
 
   test("keeps the retained trajectory event window bounded in either direction", async () => {
     const lines = Array.from({ length: 5 }, (_, index) => userRecord(index));
-    const { endpoint } = await startServer(createTemporaryRollout(`${lines.join("\n")}\n`));
+    const { endpoint } = configureRoute(createTemporaryRollout(`${lines.join("\n")}\n`));
     const reader = new CodexRangeReader(await sourceMetadata(endpoint), readerOptions());
     const chronological = (await reader.readOlderPage(5)).reverse();
 
@@ -418,7 +415,7 @@ describe("CodexRangeReader", () => {
   });
 
   test("does not write the browser capability through launcher logging calls", () => {
-    const launcher = readFileSync(new URL("../scripts/dev-local.mjs", import.meta.url), "utf8");
+    const launcher = readFileSync(new URL("../scripts/launch.mjs", import.meta.url), "utf8");
     const loggingLines = launcher.split("\n").filter(line => /console\.(?:log|error|warn)/.test(line));
     expect(loggingLines.join("\n")).not.toContain("browserToken");
     expect(loggingLines.join("\n")).not.toContain("viewerUrl");
@@ -452,33 +449,61 @@ describe("local launch protocol", () => {
     }, anyExecutable)).toThrow("drive-root Windows directory");
   });
 
-  test("anchors executable resources to the viewer while preserving caller-relative rollout paths", () => {
+  test("anchors the Next executable to the viewer and resolves caller-relative rollout paths", () => {
     const callerDirectory = mkdtempSync(join(tmpdir(), "codex-launch-caller-test-"));
     temporaryDirectories.push(callerDirectory);
+    const relativeDirectory = join(callerDirectory, "relative");
+    const rolloutPath = join(relativeDirectory, "rollout.jsonl");
+    mkdirSync(relativeDirectory);
+    writeFileSync(rolloutPath, "{}\n");
+    const config = resolveRolloutConfig({
+      args: ["relative/rollout.jsonl"],
+      env: {},
+      cwd: callerDirectory,
+    });
 
-    expect(SOURCE_SERVER_ENTRYPOINT.startsWith(VIEWER_ROOT)).toBe(true);
-    expect(NEXT_RUNNER_ENTRYPOINT.startsWith(VIEWER_ROOT)).toBe(true);
-    expect(SOURCE_SERVER_ENTRYPOINT.startsWith(callerDirectory)).toBe(false);
-    expect(NEXT_RUNNER_ENTRYPOINT.startsWith(callerDirectory)).toBe(false);
-    expect(resolveCallerPath("relative/rollout.jsonl", callerDirectory))
-      .toBe(join(callerDirectory, "relative/rollout.jsonl"));
+    expect(NEXT_CLI_ENTRYPOINT.startsWith(VIEWER_ROOT)).toBe(true);
+    expect(NEXT_CLI_ENTRYPOINT.startsWith(callerDirectory)).toBe(false);
+    expect(NEXT_CLI_ENTRYPOINT.replaceAll("\\", "/"))
+      .toContain("/node_modules/next/dist/bin/next");
+    expect(config.rolloutPath).toBe(realpathSync(rolloutPath));
 
-    const launcher = readFileSync(new URL("../scripts/dev-local.mjs", import.meta.url), "utf8");
-    expect(launcher).toContain("SOURCE_SERVER_ENTRYPOINT");
-    expect(launcher).toContain("NEXT_RUNNER_ENTRYPOINT");
+    const launcher = readFileSync(new URL("../scripts/launch.mjs", import.meta.url), "utf8");
+    const packageManifest = JSON.parse(
+      readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+    ) as { scripts: Record<string, string> };
+    expect(launcher).toContain("NEXT_CLI_ENTRYPOINT");
     expect(launcher).toContain("resolveDesktopOpener");
     expect(launcher).toContain("cwd: VIEWER_ROOT");
+    expect(launcher.match(/spawn\(process\.execPath/g)).toHaveLength(1);
+    expect(launcher).not.toContain("SOURCE_SERVER_ENTRYPOINT");
+    expect(launcher).not.toContain("run-next.mjs");
+    expect(packageManifest.scripts).toMatchObject({
+      build: "node scripts/launch.mjs build",
+      demo: "node scripts/launch.mjs dev fixtures/sample-rollout.jsonl",
+      dev: "node scripts/launch.mjs dev",
+      start: "node scripts/launch.mjs start",
+    });
+    expect(packageManifest.scripts).not.toHaveProperty("source");
+    expect(packageManifest.scripts).not.toHaveProperty("dev:app");
+    expect(packageManifest.scripts).not.toHaveProperty("start:app");
+    expect(existsSync(new URL("../scripts/run-next.mjs", import.meta.url))).toBe(false);
     expect(launcher).not.toContain('command = "osascript"');
     expect(launcher).not.toContain('command = "powershell.exe"');
     expect(launcher).not.toContain('command = "xdg-open"');
     expect(launcher).not.toContain("spawn(npmCommand");
   });
 
-  test("uses a random available UI port unless an integrator configures one", async () => {
-    const randomPort = await selectUiPort(undefined);
-    expect(Number.isInteger(randomPort)).toBe(true);
-    expect(randomPort).toBeGreaterThan(0);
-    expect(randomPort).toBeLessThanOrEqual(65_535);
+  test("allocates distinct available UI ports concurrently unless an integrator configures one", async () => {
+    const randomPorts = await Promise.all(
+      Array.from({ length: 16 }, () => selectUiPort(undefined)),
+    );
+    expect(new Set(randomPorts).size).toBe(randomPorts.length);
+    for (const randomPort of randomPorts) {
+      expect(Number.isInteger(randomPort)).toBe(true);
+      expect(randomPort).toBeGreaterThan(0);
+      expect(randomPort).toBeLessThanOrEqual(65_535);
+    }
     await expect(selectUiPort("45123")).resolves.toBe(45_123);
     await expect(selectUiPort("70000")).rejects.toThrow("integer from 1 to 65535");
   });
@@ -493,7 +518,7 @@ describe("local launch protocol", () => {
     expect(isUiHostname("127.0.0.1")).toBe(false);
     expect(isUiHostname("codex-attacker.localhost")).toBe(false);
 
-    const launcher = readFileSync(new URL("../scripts/dev-local.mjs", import.meta.url), "utf8");
+    const launcher = readFileSync(new URL("../scripts/launch.mjs", import.meta.url), "utf8");
     expect(launcher).toContain("createUiHostname()");
     expect(launcher).toContain("[UI_HOST_ENV]: uiHostname");
     expect(launcher).toContain("http://${uiHostname}:${uiPort}");
@@ -506,6 +531,12 @@ describe("local launch protocol", () => {
     expect(unavailable.headers.get(LAUNCH_READY_HEADER)).toBeNull();
 
     process.env[LAUNCH_READY_TOKEN_ENV] = READY_TOKEN;
+    delete process.env.CODEX_ROLLOUT_PATH;
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(readinessGet().status).toBe(503);
+    errorLog.mockRestore();
+
+    process.env.CODEX_ROLLOUT_PATH = createTemporaryRollout("{}\n");
     const ready = readinessGet();
     expect(ready.status).toBe(204);
     expect(ready.headers.get(LAUNCH_READY_HEADER)).toBe(READY_TOKEN);
@@ -532,7 +563,6 @@ describe("local launch protocol", () => {
         CODEX_ROLLOUT_PATH: "/private/rollout.jsonl",
         CODEX_TRAJECTORY_BROWSER_TOKEN: BROWSER_TOKEN,
         CODEX_TRAJECTORY_READY_TOKEN: READY_TOKEN,
-        CODEX_TRAJECTORY_SOURCE_TOKEN: SOURCE_TOKEN,
         UNRELATED_API_KEY: "do-not-forward",
         PATH: "/usr/bin",
       })).toEqual({ PATH: "/usr/bin" });
@@ -550,19 +580,18 @@ describe("local launch protocol", () => {
   });
 });
 
-describe("browser data broker", () => {
-  test("requires an explicit browser capability and proxies only authenticated local requests", async () => {
+describe("browser data route", () => {
+  test("requires an explicit browser capability and serves only authenticated local requests", async () => {
     const contents = `${userRecord(0)}\n`;
-    const { port } = await startServer(createTemporaryRollout(contents));
-    configureBrowserBroker(port);
+    configureRoute(createTemporaryRollout(contents));
     const url = `http://${UI_HOST}:${UI_PORT}/api/thread-data`;
 
-    const missingCapability = await proxyGet(new NextRequest(url, {
+    const missingCapability = threadDataGet(new NextRequest(url, {
       headers: { Host: `${UI_HOST}:${UI_PORT}`, Range: "bytes=0-0" },
     }));
     expect(missingCapability.status).toBe(401);
 
-    const ambientCookie = await proxyGet(new NextRequest(url, {
+    const ambientCookie = threadDataGet(new NextRequest(url, {
       headers: {
         Cookie: `codex_trajectory_session=${BROWSER_TOKEN}`,
         Host: `${UI_HOST}:${UI_PORT}`,
@@ -571,7 +600,7 @@ describe("browser data broker", () => {
     }));
     expect(ambientCookie.status).toBe(401);
 
-    const hostileOrigin = await proxyGet(new NextRequest(url, {
+    const hostileOrigin = threadDataGet(new NextRequest(url, {
       headers: {
         [BROWSER_CAPABILITY_HEADER]: BROWSER_TOKEN,
         Host: `${UI_HOST}:${UI_PORT}`,
@@ -581,7 +610,7 @@ describe("browser data broker", () => {
     }));
     expect(hostileOrigin.status).toBe(403);
 
-    const hostileHost = await proxyGet(new NextRequest(url, {
+    const hostileHost = threadDataGet(new NextRequest(url, {
       headers: {
         [BROWSER_CAPABILITY_HEADER]: BROWSER_TOKEN,
         Host: "rebound.attacker.example",
@@ -590,7 +619,7 @@ describe("browser data broker", () => {
     }));
     expect(hostileHost.status).toBe(403);
 
-    const hostileUrl = await proxyGet(new NextRequest(
+    const hostileUrl = threadDataGet(new NextRequest(
       `http://attacker.example:${UI_PORT}/api/thread-data`,
       {
         headers: {
@@ -603,7 +632,7 @@ describe("browser data broker", () => {
     expect(hostileUrl.status).toBe(403);
 
     const staleHost = "codex-fedcba9876543210fedcba9876543210.localhost";
-    const staleOrigin = await proxyGet(new NextRequest(
+    const staleOrigin = threadDataGet(new NextRequest(
       `http://${staleHost}:${UI_PORT}/api/thread-data`,
       {
         headers: {
@@ -616,7 +645,7 @@ describe("browser data broker", () => {
     ));
     expect(staleOrigin.status).toBe(403);
 
-    const response = await proxyGet(new NextRequest(url, {
+    const response = threadDataGet(new NextRequest(url, {
       headers: {
         [BROWSER_CAPABILITY_HEADER]: BROWSER_TOKEN,
         Host: `${UI_HOST}:${UI_PORT}`,

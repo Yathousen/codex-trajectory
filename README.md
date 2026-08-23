@@ -32,10 +32,13 @@ npm install
 npm run demo
 ```
 
-The launcher waits for the UI and opens an authorized tab in the default browser. The per-launch
+The launcher waits for the app and opens an authorized tab in the default browser. The per-launch
 capability travels in the URL fragment, is removed from the address bar immediately, and stays in
 that tab's port-scoped session storage. It is never printed to ordinary process output or passed in
 browser-opener process arguments.
+
+The launcher asks the operating system for an available loopback port, then starts the installed
+Next.js CLI directly. There is no separate source server or intermediate Next.js wrapper process.
 
 ## Open a Codex rollout
 
@@ -79,7 +82,7 @@ npm run dev
 
 ## Production mode
 
-Build the UI once:
+Build the app once:
 
 ```bash
 npm run build
@@ -91,6 +94,11 @@ Then start it with a rollout path:
 npm start -- "/absolute/path/to/rollout.jsonl"
 ```
 
+One production build can serve many concurrent `npm start` launches. Each launch gets its own
+operating-system-selected port, hostname, browser capability, readiness nonce, and Next.js process.
+Next.js permits only one hot-reload development server per checkout, so use production mode when a
+tool needs concurrent viewers.
+
 ## Configuration
 
 | Setting | Default | Purpose |
@@ -98,13 +106,11 @@ npm start -- "/absolute/path/to/rollout.jsonl"
 | CLI path argument | None | Rollout JSONL file to read |
 | `CODEX_ROLLOUT_PATH` | None | Fallback when no CLI path is supplied |
 | `CODEX_TRAJECTORY_UI_PORT` | Random available port | Optional fixed local Next.js port for integrations |
-| `CODEX_TRAJECTORY_SOURCE_PORT` | Random available port through the launcher; `8789` for `npm run source` | Internal local byte-range server port |
 | `CODEX_TRAJECTORY_BROWSER_TOKEN` | Random per launch | Optional 32–256 character browser capability for integrators |
-| `CODEX_TRAJECTORY_SOURCE_TOKEN` | Random per launch | Optional 32–256 character server-only source capability for integrators |
 
-The CLI argument takes precedence over `CODEX_ROLLOUT_PATH`. The launcher generates both
-capabilities automatically; ordinary local use should not set them. It also uses a separate
-per-launch readiness nonce internally. Every launch uses a new high-entropy subdomain of
+The CLI argument takes precedence over `CODEX_ROLLOUT_PATH`. The launcher generates the browser
+capability automatically; ordinary local use should not set it. It also uses a separate per-launch
+readiness nonce internally. Every launch uses a new high-entropy subdomain of
 `.localhost`, so its browser origin stays fresh even when an integration configures a fixed port.
 
 ## Privacy and security
@@ -112,22 +118,21 @@ per-launch readiness nonce internally. Every launch uses a new high-entropy subd
 Rollouts may contain prompts, model output, shell commands, tool results, local file paths, and
 credentials printed by tools. Do not publish a real rollout or use one as a test fixture.
 
-The viewer does not upload rollout data. Both processes bind to `127.0.0.1`. The UI is opened through
+The viewer does not upload rollout data. Its Next.js process binds to `127.0.0.1`. The UI opens through
 a high-entropy per-launch `.localhost` hostname, preventing persistent browser state from a prior
 local service from sharing its origin. A per-launch browser capability stays in the authorized tab's
 `sessionStorage`, scoped to that exact hostname and port. The browser sends it explicitly to an
-origin-checked Next.js broker; no ambient cookie is
-used. That broker adds a separate server-only capability required by the source server. The browser
-never receives the source capability or absolute rollout path. Before opening the browser, the
+origin-checked Next.js route; no ambient cookie is used. The route reads the configured file
+directly. The browser never receives the absolute rollout path. Before opening the browser, the
 launcher verifies a launch-specific readiness response. It uses a short-lived owner-only local
 redirect file so the access URL does not appear in browser-opener arguments.
 The launcher selects its desktop opener from an absolute system path, gives it the viewer directory
 as its working directory, and replaces caller-supplied executable search paths with system-only
 paths.
 
-The source process opens and verifies the selected regular file once, then serves all metadata and
+The Next.js backend opens and verifies the selected regular file once, then serves all metadata and
 ranges from that pinned file descriptor. Appends to that file remain visible, while replacing its
-directory entry does not switch the viewer to a different file. Each source request is limited to
+directory entry does not switch the viewer to a different file. Each range request is limited to
 1 MiB, no more than eight range streams run at once, and one logical JSONL record is limited to
 8 MiB before decoding or rendering. Reverse pages, newline scans, append polls, and retained browser
 events have separate aggregate limits.
@@ -182,7 +187,7 @@ production dependency audit. Dependabot checks npm packages weekly and GitHub Ac
 ## Attribution and license
 
 The UI structure and styling were adapted from DeepSeek Harness's trajectory package. The runtime,
-JSONL range reader, Codex adapter, and local source server are implemented in this repository. See
+JSONL range reader, Codex adapter, and Next.js range backend are implemented in this repository. See
 [ATTRIBUTION.md](ATTRIBUTION.md) for the upstream notice and license text.
 
 This project is available under the [MIT License](LICENSE).

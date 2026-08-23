@@ -3,74 +3,96 @@ import {
   BROWSER_CAPABILITY_HEADER,
   isExpectedBrowserRequest,
   isValidBrowserCapability,
-  sourceEndpoint,
-  SOURCE_TOKEN_HEADER,
-  sourceToken,
 } from "../../../lib/server/browser-auth";
+import {
+  getRolloutMetadata,
+  prepareRolloutRange,
+  RolloutSourceConfigurationError,
+} from "../../../lib/server/rollout-source";
+import { terminalError } from "../../../server/local-launch-security.mjs";
 
-const RESPONSE_HEADERS = [
-  "accept-ranges",
-  "cache-control",
-  "content-length",
-  "content-range",
-  "content-type",
-  "cross-origin-resource-policy",
-  "referrer-policy",
-  "retry-after",
-  "vary",
-  "x-content-type-options",
-  "x-source-name",
-] as const;
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
 
-function textResponse(status: number, message: string): Response {
-  return new Response(message, {
-    status,
-    headers: {
-      "Cache-Control": "no-store",
-      "Content-Type": "text/plain; charset=utf-8",
-      "Cross-Origin-Resource-Policy": "same-origin",
-      "X-Content-Type-Options": "nosniff",
-    },
+function securityHeaders(): Headers {
+  return new Headers({
+    "Cache-Control": "no-store",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Referrer-Policy": "no-referrer",
+    "Vary": "Sec-Fetch-Site",
+    "X-Content-Type-Options": "nosniff",
   });
 }
 
-async function proxySource(request: NextRequest): Promise<Response> {
-  if (!isExpectedBrowserRequest(request)) return textResponse(403, "This local endpoint rejected the request origin.\n");
+function textResponse(status: number, message: string, additionalHeaders?: HeadersInit): Response {
+  const headers = securityHeaders();
+  headers.set("Content-Length", String(Buffer.byteLength(message)));
+  headers.set("Content-Type", "text/plain; charset=utf-8");
+  if (additionalHeaders) {
+    for (const [name, value] of new Headers(additionalHeaders)) headers.set(name, value);
+  }
+  return new Response(message, { status, headers });
+}
+
+function sourceHeaders(contentLength: number, sourceName: string): Headers {
+  const headers = securityHeaders();
+  headers.set("Accept-Ranges", "bytes");
+  headers.set("Content-Length", String(contentLength));
+  headers.set("Content-Type", "application/x-ndjson; charset=utf-8");
+  headers.set("X-Source-Name", encodeURIComponent(sourceName));
+  return headers;
+}
+
+function rejectedRequest(request: NextRequest): Response | null {
+  if (!isExpectedBrowserRequest(request)) {
+    return textResponse(403, "This local endpoint rejected the request origin.\n");
+  }
   if (!isValidBrowserCapability(request.headers.get(BROWSER_CAPABILITY_HEADER))) {
     return textResponse(401, "A valid local viewer capability is required.\n");
   }
-
-  const endpoint = sourceEndpoint();
-  const capability = sourceToken();
-  if (!endpoint || !capability) return textResponse(503, "The local source is not configured.\n");
-
-  const headers = new Headers({ [SOURCE_TOKEN_HEADER]: capability });
-  const range = request.headers.get("range");
-  if (range) headers.set("Range", range);
-
-  let upstream: Response;
-  try {
-    upstream = await fetch(endpoint, {
-      method: request.method,
-      headers,
-      cache: "no-store",
-    });
-  } catch {
-    return textResponse(502, "The local source is unavailable.\n");
-  }
-
-  const responseHeaders = new Headers();
-  for (const name of RESPONSE_HEADERS) {
-    const value = upstream.headers.get(name);
-    if (value !== null) responseHeaders.set(name, value);
-  }
-  responseHeaders.set("Cache-Control", "no-store");
-
-  return new Response(request.method === "HEAD" ? null : upstream.body, {
-    status: upstream.status,
-    headers: responseHeaders,
-  });
+  return null;
 }
 
-export const GET = proxySource;
-export const HEAD = proxySource;
+function sourceErrorResponse(error: unknown): Response {
+  console.error("Unable to serve the Codex rollout:", terminalError(error));
+  if (error instanceof RolloutSourceConfigurationError) {
+    return textResponse(503, "The local source is not configured.\n");
+  }
+  return textResponse(500, "The rollout file is no longer readable.\n");
+}
+
+export function HEAD(request: NextRequest): Response {
+  const rejected = rejectedRequest(request);
+  if (rejected) return rejected;
+
+  try {
+    const metadata = getRolloutMetadata();
+    return new Response(null, {
+      status: 200,
+      headers: sourceHeaders(metadata.size, metadata.name),
+    });
+  } catch (error) {
+    return sourceErrorResponse(error);
+  }
+}
+
+export function GET(request: NextRequest): Response {
+  const rejected = rejectedRequest(request);
+  if (rejected) return rejected;
+
+  try {
+    const range = prepareRolloutRange(request.headers.get("range"));
+    if (!range.ok) {
+      const headers = new Headers();
+      if (range.contentRange) headers.set("Content-Range", range.contentRange);
+      if (range.retryAfter) headers.set("Retry-After", range.retryAfter);
+      return textResponse(range.status, range.message, headers);
+    }
+
+    const headers = sourceHeaders(range.contentLength, range.name);
+    headers.set("Content-Range", `bytes ${range.start}-${range.end}/${range.size}`);
+    return new Response(range.stream, { status: 206, headers });
+  } catch (error) {
+    return sourceErrorResponse(error);
+  }
+}
