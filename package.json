@@ -1,0 +1,56 @@
+{
+  "name": "codex-trajectory",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A local, streaming trajectory viewer for Codex rollout JSONL files.",
+  "license": "MIT",
+  "author": {
+    "name": "Yathousen",
+    "url": "https://github.com/Yathousen"
+  },
+  "keywords": [
+    "codex",
+    "jsonl",
+    "trajectory",
+    "viewer"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev-local.mjs dev",
+    "demo": "node scripts/dev-local.mjs dev fixtures/sample-rollout.jsonl",
+    "dev:app": "node scripts/run-next.mjs dev --hostname 127.0.0.1",
+    "source": "node server/codex-source-server.mjs",
+    "build": "node scripts/run-next.mjs build",
+    "start": "node scripts/dev-local.mjs start",
+    "start:app": "node scripts/run-next.mjs start --hostname 127.0.0.1",
+    "lint": "eslint . --ignore-pattern .next",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit --incremental false"
+  },
+  "dependencies": {
+    "@tanstack/react-virtual": "^3.14.9",
+    "next": "16.3.2",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.4",
+    "@next/eslint-plugin-next": "16.3.2",
+    "@tailwindcss/postcss": "4.3.3",
+    "@types/node": "22.19.19",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "eslint": "9.39.4",
+    "eslint-plugin-jsx-a11y": "6.10.2",
+    "eslint-plugin-react": "7.37.5",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "16.4.0",
+    "tailwindcss": "4.3.3",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.59.3",
+    "vitest": "4.1.11"
+  },
+  "type": "module"
+}
