@@ -8,6 +8,7 @@ import {
   UI_HOST_ENV,
   createUiHostname,
   isLaunchToken,
+  selectSourcePort,
   selectUiPort,
 } from "../server/launch-protocol.mjs";
 import {
@@ -33,8 +34,10 @@ if (!nextMode || process.argv.length > 4) {
 }
 
 let uiPort;
+let sourcePort;
 try {
   uiPort = await selectUiPort(process.env.CODEX_TRAJECTORY_UI_PORT);
+  sourcePort = await selectSourcePort(process.env.CODEX_TRAJECTORY_SOURCE_PORT, uiPort);
 } catch (error) {
   console.error(terminalError(error));
   process.exit(1);
@@ -66,6 +69,7 @@ const sourceArgs = [SOURCE_SERVER_ENTRYPOINT];
 if (rolloutPath && resolvedRolloutPath) sourceArgs.push(resolvedRolloutPath);
 const sourceEnvironment = {
   ...process.env,
+  CODEX_TRAJECTORY_SOURCE_PORT: String(sourcePort),
   CODEX_TRAJECTORY_SOURCE_TOKEN: sourceToken,
   ...(!rolloutPath && resolvedRolloutPath ? { CODEX_ROLLOUT_PATH: resolvedRolloutPath } : {}),
 };
@@ -76,6 +80,7 @@ if (rolloutPath) delete sourceEnvironment.CODEX_ROLLOUT_PATH;
 const appEnvironment = {
   ...process.env,
   CODEX_TRAJECTORY_BROWSER_TOKEN: browserToken,
+  CODEX_TRAJECTORY_SOURCE_PORT: String(sourcePort),
   CODEX_TRAJECTORY_SOURCE_TOKEN: sourceToken,
   CODEX_TRAJECTORY_UI_PORT: String(uiPort),
   [UI_HOST_ENV]: uiHostname,

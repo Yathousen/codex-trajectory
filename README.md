@@ -98,7 +98,7 @@ npm start -- "/absolute/path/to/rollout.jsonl"
 | CLI path argument | None | Rollout JSONL file to read |
 | `CODEX_ROLLOUT_PATH` | None | Fallback when no CLI path is supplied |
 | `CODEX_TRAJECTORY_UI_PORT` | Random available port | Optional fixed local Next.js port for integrations |
-| `CODEX_TRAJECTORY_SOURCE_PORT` | `8789` | Internal local byte-range server port |
+| `CODEX_TRAJECTORY_SOURCE_PORT` | Random available port through the launcher; `8789` for `npm run source` | Internal local byte-range server port |
 | `CODEX_TRAJECTORY_BROWSER_TOKEN` | Random per launch | Optional 32–256 character browser capability for integrators |
 | `CODEX_TRAJECTORY_SOURCE_TOKEN` | Random per launch | Optional 32–256 character server-only source capability for integrators |
 

@@ -21,19 +21,19 @@ export function isUiHostname(value) {
   return UI_HOST_PATTERN.test(value || "");
 }
 
-function configuredUiPort(value) {
+function configuredPort(value, environmentName) {
   if (value === undefined || value === "") return null;
   if (!/^\d+$/.test(value)) {
-    throw new Error("CODEX_TRAJECTORY_UI_PORT must be an integer from 1 to 65535.");
+    throw new Error(`${environmentName} must be an integer from 1 to 65535.`);
   }
   const port = Number(value);
   if (port < 1 || port > 65_535) {
-    throw new Error("CODEX_TRAJECTORY_UI_PORT must be an integer from 1 to 65535.");
+    throw new Error(`${environmentName} must be an integer from 1 to 65535.`);
   }
   return port;
 }
 
-function probeUiPort(port) {
+function probePort(port) {
   return new Promise((resolve, reject) => {
     const server = createServer();
     server.unref();
@@ -44,18 +44,31 @@ function probeUiPort(port) {
   });
 }
 
-async function findAvailableUiPort() {
+async function findAvailablePort(description, excludedPort) {
   for (let attempt = 0; attempt < 64; attempt += 1) {
     const candidate = randomInt(1_024, 65_536);
+    if (candidate === excludedPort) continue;
     try {
-      return await probeUiPort(candidate);
+      return await probePort(candidate);
     } catch (error) {
       if (!(error instanceof Error) || !Reflect.has(error, "code") || error.code !== "EADDRINUSE") throw error;
     }
   }
-  throw new Error("Unable to allocate a random local UI port.");
+  throw new Error(`Unable to allocate a random local ${description} port.`);
 }
 
 export async function selectUiPort(configuredValue) {
-  return configuredUiPort(configuredValue) ?? await findAvailableUiPort();
+  return configuredPort(configuredValue, "CODEX_TRAJECTORY_UI_PORT")
+    ?? await findAvailablePort("UI");
+}
+
+export async function selectSourcePort(configuredValue, uiPort) {
+  const configuredSourcePort = configuredPort(
+    configuredValue,
+    "CODEX_TRAJECTORY_SOURCE_PORT",
+  );
+  if (configuredSourcePort === uiPort) {
+    throw new Error("CODEX_TRAJECTORY_SOURCE_PORT must differ from the UI port.");
+  }
+  return configuredSourcePort ?? await findAvailablePort("source", uiPort);
 }
