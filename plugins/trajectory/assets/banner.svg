@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="640" viewBox="0 0 1600 640" role="img" aria-labelledby="title description">
+  <title id="title">Codex Trajectory</title>
+  <desc id="description">Inspect local rollout trajectories.</desc>
+
+  <rect width="1600" height="640" fill="#171819"/>
+
+  <g stroke="#292B2F" stroke-width="1" opacity="0.55">
+    <path d="M560 80V560"/>
+    <path d="M760 80V560"/>
+    <path d="M960 80V560"/>
+    <path d="M1160 80V560"/>
+    <path d="M1360 80V560"/>
+  </g>
+
+  <rect x="92" y="100" width="432" height="440" rx="112" fill="#1C1D1F" stroke="#37393F" stroke-width="2"/>
+
+  <g transform="translate(128 140) scale(0.3515625)">
+    <rect x="32" y="32" width="960" height="960" rx="220" fill="#171819"/>
+    <rect x="170" y="184" width="684" height="656" rx="116" fill="#1C1D1F" stroke="#37393F" stroke-width="28"/>
+    <g fill="#282A2E">
+      <rect x="236" y="250" width="552" height="112" rx="38"/>
+      <rect x="236" y="462" width="552" height="112" rx="38"/>
+      <rect x="236" y="674" width="552" height="112" rx="38"/>
+    </g>
+    <path d="M210 306H322C398 306 420 430 512 518" fill="none" stroke="#6CA5FF" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M512 518C590 594 618 718 702 718" fill="none" stroke="#B47BD5" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M702 718H814" fill="none" stroke="#E39331" stroke-width="52" stroke-linecap="round"/>
+    <g stroke="#1C1D1F" stroke-width="24">
+      <circle cx="322" cy="306" r="58" fill="#6CA5FF"/>
+      <circle cx="512" cy="518" r="58" fill="#B47BD5"/>
+      <circle cx="702" cy="718" r="58" fill="#E39331"/>
+    </g>
+  </g>
+
+  <text x="594" y="172" fill="#6CA5FF" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="5">CODEX PLUGIN</text>
+  <text x="590" y="274" fill="#E3E4E7" font-family="Arial, Helvetica, sans-serif" font-size="84" font-weight="700" letter-spacing="-2">Codex Trajectory</text>
+  <text x="594" y="332" fill="#8B8E96" font-family="Arial, Helvetica, sans-serif" font-size="28">Inspect local rollout trajectories.</text>
+
+  <g fill="none" stroke="#292B2F" stroke-width="12" stroke-linecap="round">
+    <path d="M600 406H1404"/>
+    <path d="M600 458H1404"/>
+    <path d="M600 510H1404"/>
+  </g>
+
+  <g stroke-linecap="round">
+    <path d="M624 406H724M900 406H952M1210 406H1292" stroke="#6CA5FF" stroke-width="12"/>
+    <path d="M680 458H820M1036 458H1096M1320 458H1368" stroke="#B47BD5" stroke-width="12"/>
+    <path d="M624 510H878M918 510H1198M1240 510H1378" stroke="#E39331" stroke-width="12"/>
+  </g>
+
+</svg>

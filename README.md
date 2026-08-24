@@ -1,5 +1,7 @@
 # Codex Trajectory
 
+![Codex Trajectory banner](plugins/trajectory/assets/banner.png)
+
 A local web viewer for Codex rollout JSONL files. It opens at the newest records, loads older
 history as you scroll, and reads the file in byte ranges instead of putting the full rollout in
 browser memory.

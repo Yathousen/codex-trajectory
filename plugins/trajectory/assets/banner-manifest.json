@@ -1,0 +1,37 @@
+{
+  "name": "Codex Trajectory banner",
+  "version": 1,
+  "canvas": {
+    "width": 1600,
+    "height": 640
+  },
+  "copy": {
+    "eyebrow": "CODEX PLUGIN",
+    "title": "Codex Trajectory",
+    "description": "Inspect local rollout trajectories."
+  },
+  "source": {
+    "file": "./banner.svg",
+    "sha256": "ea6c303f3dc16d5a6698c4aa4230ca2b33dc09d0dbf370f7e412e71b8f080c3d"
+  },
+  "sourceIcon": {
+    "file": "./logo.svg",
+    "sha256": "4431590a3df9c3d8daf7a4bc39c5be537b03186c091a8afb1334e576ea8b7631"
+  },
+  "export": {
+    "file": "./banner.png",
+    "format": "png",
+    "width": 1600,
+    "height": 640,
+    "bytes": 48946,
+    "sha256": "50c86160593ee21eaad95cb61563423140c6f816bc9430b0117e61fd2ce6a840",
+    "renderer": {
+      "name": "sharp",
+      "version": "0.35.3",
+      "settings": {
+        "compressionLevel": 9,
+        "adaptiveFiltering": false
+      }
+    }
+  }
+}

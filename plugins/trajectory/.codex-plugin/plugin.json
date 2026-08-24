@@ -22,6 +22,9 @@
     "developerName": "yathousen",
     "category": "Developer Tools",
     "capabilities": [],
+    "brandColor": "#6CA5FF",
+    "composerIcon": "./assets/composer-icon.png",
+    "logo": "./assets/logo.png",
     "defaultPrompt": [
       "Use $trajectory to open this task's rollout."
     ]

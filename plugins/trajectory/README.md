@@ -1,5 +1,7 @@
 # Trajectory plugin
 
+![Codex Trajectory banner](assets/banner.png)
+
 The `/trajectory` skill opens the current task in the local Trajectory viewer. The plugin
 contains a production Next.js server, so invocation does not install dependencies or build the app.
 
