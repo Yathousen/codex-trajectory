@@ -29,6 +29,11 @@ export interface TokenUsage {
   outputTokens: number;
 }
 
+export interface TokenUsageSummary {
+  total: TokenUsage;
+  currentCachedInputTokens: number | null;
+}
+
 export interface TrajectoryEvent {
   id: string;
   ref: ByteRange;

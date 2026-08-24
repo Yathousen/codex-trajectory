@@ -7,7 +7,7 @@ import {
   deriveDisplayEvents,
   groupTrajectoryTurns,
 } from "@codex-trajectory/shared/trajectory-model";
-import { latestTotalTokenUsage } from "@codex-trajectory/shared/token-usage";
+import { latestTokenUsageSummary } from "@codex-trajectory/shared/token-usage";
 import type { DisplayTrajectoryEvent } from "@codex-trajectory/shared/types";
 import { TrajectoryInspector } from "./trajectory-inspector";
 import { TrajectoryLedger } from "./trajectory-ledger";
@@ -32,7 +32,7 @@ export function TrajectoryViewer({ browserCapability }: TrajectoryViewerProps) {
   const displayEvents = useMemo(() => deriveDisplayEvents(events), [events]);
   const turns = useMemo(() => groupTrajectoryTurns(displayEvents), [displayEvents]);
   const links = useMemo(() => buildEventLinks(events), [events]);
-  const tokenUsage = useMemo(() => latestTotalTokenUsage(events), [events]);
+  const tokenUsage = useMemo(() => latestTokenUsageSummary(events), [events]);
   const selectedEvent = useMemo(
     () => displayEvents.find(event => event.id === selectedId) ?? null,
     [displayEvents, selectedId],

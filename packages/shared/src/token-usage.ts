@@ -1,5 +1,5 @@
 import { asObject, numberValue } from "./text";
-import type { TokenUsage, TrajectoryEvent } from "./types";
+import type { TokenUsage, TokenUsageSummary, TrajectoryEvent } from "./types";
 
 export function readTokenUsage(value: unknown): TokenUsage | null {
   const usage = asObject(value);
@@ -16,10 +16,14 @@ export function readTokenUsage(value: unknown): TokenUsage | null {
   };
 }
 
-export function latestTotalTokenUsage(events: readonly TrajectoryEvent[]): TokenUsage | null {
+export function latestTokenUsageSummary(events: readonly TrajectoryEvent[]): TokenUsageSummary | null {
   for (let index = events.length - 1; index >= 0; index -= 1) {
-    const usage = events[index]?.totalTokenUsage;
-    if (usage) return usage;
+    const event = events[index];
+    if (!event?.totalTokenUsage) continue;
+    return {
+      total: event.totalTokenUsage,
+      currentCachedInputTokens: event.incrementalTokenUsage?.cachedInputTokens ?? null,
+    };
   }
   return null;
 }

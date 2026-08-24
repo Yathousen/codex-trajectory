@@ -28,6 +28,7 @@ import {
   formatTimestamp,
   schemaSummary,
 } from "@codex-trajectory/shared/text";
+import { latestTokenUsageSummary } from "@codex-trajectory/shared/token-usage";
 import { mergeTrajectoryEventWindow } from "@codex-trajectory/shared/trajectory-model";
 import { resetRolloutSourceForTests } from "../src/server/rollout-source";
 import {
@@ -435,6 +436,38 @@ describe("CodexRangeReader", () => {
     expect(launchSecurity.match(/export function create[A-Za-z]+BrowserHandoff/g)).toEqual([
       "export function createOneTimeBrowserHandoff",
     ]);
+  });
+});
+
+describe("token usage", () => {
+  test("uses the latest incremental cache count in the total summary", () => {
+    const event = classifyCodexRecord({
+      type: "event_msg",
+      payload: {
+        type: "token_count",
+        info: {
+          last_token_usage: {
+            input_tokens: 4_100,
+            cached_input_tokens: 3_200,
+            output_tokens: 520,
+          },
+          total_token_usage: {
+            input_tokens: 16_600,
+            cached_input_tokens: 12_300,
+            output_tokens: 3_130,
+          },
+        },
+      },
+    }, { start: 0, end: 1 });
+
+    expect(latestTokenUsageSummary([event])).toEqual({
+      total: {
+        inputTokens: 16_600,
+        cachedInputTokens: 12_300,
+        outputTokens: 3_130,
+      },
+      currentCachedInputTokens: 3_200,
+    });
   });
 });
 

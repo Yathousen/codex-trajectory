@@ -1,7 +1,7 @@
 "use client";
 
 import { formatBytes } from "@codex-trajectory/shared/text";
-import type { SourceMetadata, TokenUsage } from "@codex-trajectory/shared/types";
+import type { SourceMetadata, TokenUsageSummary } from "@codex-trajectory/shared/types";
 import { TotalTokenUsage } from "./token-usage";
 
 interface TrajectoryToolbarProps {
@@ -13,7 +13,7 @@ interface TrajectoryToolbarProps {
   source: SourceMetadata | null;
   eventCount: number;
   bytesRead: number;
-  tokenUsage: TokenUsage | null;
+  tokenUsage: TokenUsageSummary | null;
   onActualDurationChange: (value: boolean) => void;
   onActualTimeChange: (value: boolean) => void;
   onToggleTurns: () => void;
