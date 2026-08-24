@@ -17,8 +17,9 @@ used. The route reads bounded byte ranges from the configured file without expos
 path. Project scripts disable Next.js telemetry.
 
 The launcher requires a separate per-launch nonce from a dedicated readiness endpoint before it
-opens the browser. It writes the access URL to an owner-only temporary redirect file and gives the
-desktop opener only that file's non-secret URL. The file is removed after handoff. Browser and
+opens the browser. It gives the desktop opener a 60-second, single-use loopback handoff URL that
+does not contain the session-long browser capability. On macOS and Linux, opener arguments may
+contain this short-lived handoff URL. Windows receives it over standard input. Browser and
 readiness capabilities and the rollout path are removed from the opener environment.
 
 The Next.js executable and its working directory are anchored to the installed viewer directory,
@@ -45,9 +46,11 @@ replaces its provisional event after the terminating newline arrives. Delayed re
 cannot overwrite append state that has already advanced.
 
 The access link is a credential for the running viewer. The launcher hands it to the browser
-through the private redirect without printing it to ordinary process output or placing it in
-browser-opener arguments. Do not share it or expose the local port through a tunnel or reverse
-proxy. Restarting the launcher rotates all launch capabilities and creates a new UI origin.
+through the single-use loopback redirect without printing it to ordinary process output or placing
+it in browser-opener arguments. The handoff URL may appear in macOS and Linux opener arguments, but
+it expires after 60 seconds, works once, and does not contain the session-long browser capability.
+Do not share the final access link or expose the local port through a tunnel or reverse proxy.
+Restarting the launcher rotates all launch capabilities and creates a new UI origin.
 
 ## Reporting a vulnerability
 

@@ -16,7 +16,7 @@ its `/trajectory` skill opens the active Codex task in the in-app Browser.
 | --- | --- |
 | `apps/web` | Next.js frontend and loopback-only API routes |
 | `packages/shared` | Codex record types, classification, range reading, display helpers, and launch protocol |
-| `packages/launcher` | CLI argument handling, Next.js process lifecycle, and private browser handoff |
+| `packages/launcher` | CLI argument handling, Next.js process lifecycle, and one-time browser handoff |
 | `plugins/trajectory` | Plugin manifest, `/trajectory` skill, and local package documentation |
 | `scripts` | Local plugin packaging, artifact checks, and bundled-server smoke testing |
 | `fixtures` | Anonymized rollout data used by the demo and tests |
@@ -44,10 +44,12 @@ npm install
 npm run demo
 ```
 
-The launcher waits for the app and opens an authorized tab in the default browser. The per-launch
-capability travels in the URL fragment, is removed from the address bar immediately, and stays in
-that tab's port-scoped session storage. It is never printed to ordinary process output or passed in
-browser-opener process arguments.
+The launcher waits for the app and opens an authorized tab in the default browser. A 60-second,
+single-use loopback handoff redirects the browser to the authorized URL. The session-long browser
+capability travels in the final URL fragment, is removed from the address bar immediately, and
+stays in that tab's port-scoped session storage. It is never printed to ordinary process output or
+passed in browser-opener process arguments. On macOS and Linux, opener arguments may contain the
+short-lived handoff URL instead. Windows receives that handoff URL over standard input.
 
 The launcher asks the operating system for an available loopback port, then starts the installed
 Next.js CLI directly. There is no separate source server or intermediate Next.js wrapper process.
@@ -156,8 +158,10 @@ local service from sharing its origin. A per-launch browser capability stays in 
 `sessionStorage`, scoped to that exact hostname and port. The browser sends it explicitly to an
 origin-checked Next.js route; no ambient cookie is used. The route reads the configured file
 directly. The browser never receives the absolute rollout path. Before opening the browser, the
-launcher verifies a launch-specific readiness response. It uses a short-lived owner-only local
-redirect file so the access URL does not appear in browser-opener arguments.
+launcher verifies a launch-specific readiness response. It then creates a 60-second, single-use
+loopback handoff that redirects once with caching and referrer forwarding disabled. On macOS and
+Linux, desktop-opener arguments may contain this short-lived handoff URL. The session-long browser
+capability remains absent from opener arguments and ordinary launcher logs.
 The launcher selects its desktop opener from an absolute system path, gives it the viewer directory
 as its working directory, and replaces caller-supplied executable search paths with system-only
 paths.

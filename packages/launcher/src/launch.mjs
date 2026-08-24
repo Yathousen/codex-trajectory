@@ -11,7 +11,7 @@ import {
   LAUNCH_READY_PATH,
   LAUNCH_READY_TOKEN_ENV,
   UI_HOST_ENV,
-  createPrivateBrowserHandoff,
+  createOneTimeBrowserHandoff,
   createUiHostname,
   isLaunchToken,
   resolveDesktopOpener,
@@ -103,17 +103,18 @@ async function runViewer(mode, rolloutArgument) {
   let stopping = false;
   let finished = false;
   let requestedExitCode = 0;
-  const pendingHandoffCleanups = new Set();
+  let handoffCleanup;
 
-  function cleanupHandoffs() {
-    for (const cleanup of pendingHandoffCleanups) cleanup();
-    pendingHandoffCleanups.clear();
+  function cleanupHandoff() {
+    if (!handoffCleanup) return;
+    handoffCleanup();
+    handoffCleanup = undefined;
   }
 
   function finish(exitCode) {
     if (finished) return;
     finished = true;
-    cleanupHandoffs();
+    cleanupHandoff();
     process.exit(exitCode);
   }
 
@@ -121,7 +122,7 @@ async function runViewer(mode, rolloutArgument) {
     if (stopping) return;
     stopping = true;
     requestedExitCode = exitCode;
-    cleanupHandoffs();
+    cleanupHandoff();
     if (app.exitCode !== null || app.signalCode !== null) {
       finish(exitCode);
       return;
@@ -137,25 +138,11 @@ async function runViewer(mode, rolloutArgument) {
     stop(0);
   }
 
-  function openViewer() {
-    let handoff;
-    try {
-      handoff = createPrivateBrowserHandoff(viewerUrl);
-    } catch (error) {
-      console.error(
-        "The viewer is ready, but its private browser handoff could not be created:",
-        terminalError(error),
-      );
-      return;
-    }
-
-    pendingHandoffCleanups.add(handoff.cleanup);
+  async function openViewer() {
     let openerSpec;
     try {
       openerSpec = resolveDesktopOpener(process.platform, process.env);
     } catch (error) {
-      handoff.cleanup();
-      pendingHandoffCleanups.delete(handoff.cleanup);
       console.error(
         "The viewer is ready, but no trusted desktop opener is available:",
         terminalError(error),
@@ -163,38 +150,51 @@ async function runViewer(mode, rolloutArgument) {
       return;
     }
 
+    let handoff;
+    try {
+      handoff = await createOneTimeBrowserHandoff(viewerUrl);
+    } catch (error) {
+      console.error(
+        "The viewer is ready, but its one-time browser handoff could not be created:",
+        terminalError(error),
+      );
+      return;
+    }
+    handoffCleanup = handoff.cleanup;
+    if (stopping || finished) {
+      cleanupHandoff();
+      return;
+    }
+
     const windows = process.platform === "win32";
     const args = windows
       ? ["-NoProfile", "-NonInteractive", "-Command", "$url = [Console]::In.ReadToEnd(); Start-Process $url"]
       : [handoff.browserUrl];
-    const opener = spawn(openerSpec.command, args, {
-      stdio: [windows ? "pipe" : "ignore", "ignore", "ignore"],
-      env: sanitizedOpenerEnvironment(process.env, openerSpec.environmentOverrides),
-      cwd: VIEWER_ROOT,
-    });
+    let opener;
+    try {
+      opener = spawn(openerSpec.command, args, {
+        stdio: [windows ? "pipe" : "ignore", "ignore", "ignore"],
+        env: sanitizedOpenerEnvironment(process.env, openerSpec.environmentOverrides),
+        cwd: VIEWER_ROOT,
+      });
+    } catch {
+      cleanupHandoff();
+      console.error("The viewer is ready, but the launcher could not open a desktop browser.");
+      return;
+    }
     if (windows) {
       opener.stdin.on("error", () => undefined);
       opener.stdin.end(handoff.browserUrl);
     }
 
-    function cleanupLater() {
-      const timer = setTimeout(() => {
-        handoff.cleanup();
-        pendingHandoffCleanups.delete(handoff.cleanup);
-      }, 60_000);
-      timer.unref();
-    }
-
     opener.once("error", () => {
-      handoff.cleanup();
-      pendingHandoffCleanups.delete(handoff.cleanup);
+      cleanupHandoff();
       console.error("The viewer is ready, but the launcher could not open a desktop browser.");
     });
     opener.once("exit", code => {
-      cleanupLater();
-      if (code !== 0) {
-        console.error("The viewer is ready, but the desktop browser command failed.");
-      }
+      if (code === 0) return;
+      cleanupHandoff();
+      console.error("The viewer is ready, but the desktop browser command failed.");
     });
   }
 
@@ -209,7 +209,7 @@ async function runViewer(mode, rolloutArgument) {
           && response.headers.get(LAUNCH_READY_HEADER) === readyToken;
         if (validResponse) {
           console.log("Viewer ready; opening it in the default browser.");
-          openViewer();
+          await openViewer();
           return;
         }
       } catch {

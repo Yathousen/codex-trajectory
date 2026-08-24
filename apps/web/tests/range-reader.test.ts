@@ -35,7 +35,6 @@ import {
   LAUNCH_READY_TOKEN_ENV,
   UI_HOST_ENV,
   createOneTimeBrowserHandoff,
-  createPrivateBrowserHandoff,
   createUiHostname,
   isUiHostname,
   resolveDesktopOpener,
@@ -415,19 +414,27 @@ describe("CodexRangeReader", () => {
     expect(event.searchText.length).toBeLessThanOrEqual(505);
   });
 
-  test("does not write the browser capability through launcher logging calls", () => {
+  test("uses one-time handoffs without writing the browser capability through logging calls", () => {
     const launchers = [
       new URL("../../../packages/launcher/src/launch.mjs", import.meta.url),
       new URL("../../../packages/launcher/src/plugin-launch.mjs", import.meta.url),
     ].map(url => readFileSync(url, "utf8"));
+    const launchSecurity = readFileSync(
+      new URL("../../../packages/launcher/src/local-launch-security.mjs", import.meta.url),
+      "utf8",
+    );
 
     for (const launcher of launchers) {
       const loggingLines = launcher.split("\n").filter(line => /console\.(?:log|error|warn)/.test(line));
       expect(loggingLines.join("\n")).not.toContain("browserToken");
       expect(loggingLines.join("\n")).not.toContain("viewerUrl");
+      expect(launcher.match(/createOneTimeBrowserHandoff/g)).toHaveLength(2);
       expect(launcher).not.toContain('|| "3000"');
       expect(launcher).not.toContain('prefix.includes("Codex Trajectory")');
     }
+    expect(launchSecurity.match(/export function create[A-Za-z]+BrowserHandoff/g)).toEqual([
+      "export function createOneTimeBrowserHandoff",
+    ]);
   });
 });
 
@@ -629,21 +636,28 @@ describe("local launch protocol", () => {
     expect(ready.headers.get("cache-control")).toBe("no-store");
   });
 
-  test("keeps the capability out of browser-opener arguments and environment", () => {
+  test("keeps the final capability out of browser-opener arguments and environment", async () => {
     const viewerUrl = `http://${UI_HOST}:45123/#token=${BROWSER_TOKEN}`;
-    expect(() => createPrivateBrowserHandoff(
-      `http://127.0.0.1:45123/#token=${BROWSER_TOKEN}`,
-    )).toThrow("browser handoff URL is invalid");
-    const handoff = createPrivateBrowserHandoff(viewerUrl);
-    temporaryDirectories.push(handoff.directoryPath);
+    const handoff = await createOneTimeBrowserHandoff(viewerUrl);
+    const launcher = readFileSync(
+      new URL("../../../packages/launcher/src/launch.mjs", import.meta.url),
+      "utf8",
+    );
+    const openViewer = launcher.slice(
+      launcher.indexOf("async function openViewer()"),
+      launcher.indexOf("async function openViewerWhenReady()"),
+    );
 
     try {
       expect(handoff.browserUrl).not.toContain(BROWSER_TOKEN);
-      expect(readFileSync(handoff.filePath, "utf8")).toContain(BROWSER_TOKEN);
-      if (process.platform !== "win32") {
-        expect(statSync(handoff.directoryPath).mode & 0o777).toBe(0o700);
-        expect(statSync(handoff.filePath).mode & 0o777).toBe(0o600);
-      }
+      expect(openViewer.indexOf("resolveDesktopOpener")).toBeLessThan(
+        openViewer.indexOf("await createOneTimeBrowserHandoff"),
+      );
+      expect(openViewer).toContain(": [handoff.browserUrl]");
+      expect(openViewer).toContain("opener.stdin.end(handoff.browserUrl)");
+      expect(openViewer).not.toContain("[viewerUrl]");
+      expect(openViewer).not.toContain("stdin.end(viewerUrl)");
+      expect(openViewer).not.toContain("setTimeout");
 
       expect(sanitizedOpenerEnvironment({
         CODEX_ROLLOUT_PATH: "/private/rollout.jsonl",
@@ -660,13 +674,13 @@ describe("local launch protocol", () => {
       handoff.cleanup();
       handoff.cleanup();
     }
-
-    expect(existsSync(handoff.filePath)).toBe(false);
-    expect(existsSync(handoff.directoryPath)).toBe(false);
   });
 
-  test("exchanges the plugin capability through a single-use loopback redirect", async () => {
+  test("exchanges the browser capability through a single-use loopback redirect", async () => {
     const viewerUrl = `http://${UI_HOST}:45123/#token=${BROWSER_TOKEN}`;
+    expect(() => createOneTimeBrowserHandoff(
+      `http://127.0.0.1:45123/#token=${BROWSER_TOKEN}`,
+    )).toThrow("browser handoff URL is invalid");
     const handoff = await createOneTimeBrowserHandoff(viewerUrl);
 
     try {
@@ -677,7 +691,11 @@ describe("local launch protocol", () => {
       expect(response.headers.get("location")).toBe(viewerUrl);
       expect(response.headers.get("cache-control")).toBe("no-store");
       expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      const secondStatus = await fetch(handoff.browserUrl, { redirect: "manual" })
+        .then(secondResponse => secondResponse.status, () => null);
+      expect(secondStatus).not.toBe(302);
     } finally {
+      handoff.cleanup();
       handoff.cleanup();
     }
   });

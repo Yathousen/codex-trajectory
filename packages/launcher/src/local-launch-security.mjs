@@ -1,18 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { createServer as createHttpServer } from "node:http";
-import {
-  accessSync,
-  chmodSync,
-  constants as fileConstants,
-  mkdtempSync,
-  rmdirSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { accessSync, constants as fileConstants } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
-import { join, win32 } from "node:path";
-import { pathToFileURL } from "node:url";
+import { win32 } from "node:path";
 import {
   isLaunchToken,
   isUiHostname,
@@ -30,8 +20,6 @@ export {
 } from "@codex-trajectory/shared/launch-protocol";
 export { resolveRolloutConfig } from "./rollout-resolution.mjs";
 
-const PRIVATE_DIRECTORY_MODE = 0o700;
-const PRIVATE_FILE_MODE = 0o600;
 const ONE_TIME_HANDOFF_LIFETIME_MS = 60_000;
 const POSIX_SYSTEM_PATH = "/usr/bin:/bin";
 const WINDOWS_ROOT_PATTERN = /^[A-Za-z]:\\Windows$/i;
@@ -187,47 +175,6 @@ function validateViewerUrl(value) {
     && isLaunchToken(token);
   if (!valid) throw new Error("The browser handoff URL is invalid.");
   return url.href;
-}
-
-function redirectDocument(viewerUrl) {
-  const serializedUrl = JSON.stringify(viewerUrl).replace(/</g, "\\u003c");
-  return `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Opening Codex Trajectory</title><script>location.replace(${serializedUrl})</script>`;
-}
-
-function removeIfPresent(path, operation) {
-  try {
-    operation(path);
-  } catch (error) {
-    const missing = error instanceof Error
-      && Reflect.has(error, "code")
-      && error.code === "ENOENT";
-    if (!missing) throw error;
-  }
-}
-
-export function createPrivateBrowserHandoff(value) {
-  const viewerUrl = validateViewerUrl(value);
-  const directoryPath = mkdtempSync(join(tmpdir(), "codex-trajectory-browser-"));
-  chmodSync(directoryPath, PRIVATE_DIRECTORY_MODE);
-  const filePath = join(directoryPath, "open.html");
-  writeFileSync(filePath, redirectDocument(viewerUrl), {
-    encoding: "utf8",
-    flag: "wx",
-    mode: PRIVATE_FILE_MODE,
-  });
-
-  let cleaned = false;
-  return {
-    browserUrl: pathToFileURL(filePath).href,
-    directoryPath,
-    filePath,
-    cleanup() {
-      if (cleaned) return;
-      cleaned = true;
-      removeIfPresent(filePath, unlinkSync);
-      removeIfPresent(directoryPath, rmdirSync);
-    },
-  };
 }
 
 export function createOneTimeBrowserHandoff(
