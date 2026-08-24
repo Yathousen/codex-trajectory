@@ -7,8 +7,8 @@ browser memory.
 ![Codex Trajectory displaying a five-turn sample rollout with reasoning, tool calls, token usage, and record details](docs/codex-trajectory.png)
 
 This repository is an npm monorepo. It keeps the local web application, reusable trajectory code,
-launcher, and Codex plugin package separate. The plugin package currently contains its manifest;
-future plugin components can call the existing launcher with a rollout path for the current task.
+launcher, and Codex plugin package separate. The plugin builds a self-contained local marketplace;
+its `/trajectory` skill opens the active Codex task in the in-app Browser.
 
 ## Repository layout
 
@@ -17,7 +17,8 @@ future plugin components can call the existing launcher with a rollout path for 
 | `apps/web` | Next.js frontend and loopback-only API routes |
 | `packages/shared` | Codex record types, classification, range reading, display helpers, and launch protocol |
 | `packages/launcher` | CLI argument handling, Next.js process lifecycle, and private browser handoff |
-| `plugins/codex-trajectory` | Codex plugin manifest and future plugin-owned components |
+| `plugins/trajectory` | Plugin manifest, `/trajectory` skill, and local package documentation |
+| `scripts` | Local plugin packaging, artifact checks, and bundled-server smoke testing |
 | `fixtures` | Anonymized rollout data used by the demo and tests |
 
 ## What it shows
@@ -91,6 +92,23 @@ $env:CODEX_ROLLOUT_PATH = "C:\path\to\rollout.jsonl"
 npm run dev
 ```
 
+## Open the current Codex task with `/trajectory`
+
+Package and install `trajectory@codex-trajectory` from the repository root:
+
+```bash
+npm run plugin:install
+```
+
+The command rebuilds the marketplace, adds a local cachebuster, configures the marketplace when
+needed, and installs the plugin. Start a new task, then run `/trajectory` or `$trajectory`. The skill
+opens the viewer in the in-app Browser by default. Ask for an external browser to use the system
+browser instead. The server remains attached to its launcher terminal until that process receives
+Ctrl-C.
+
+`dist/plugin-marketplace/` is ignored. It has the same marketplace and plugin directory layout that
+can later be committed to versioned Git refs, but this repository does not publish those refs yet.
+
 ## Production mode
 
 Build the app once:
@@ -116,6 +134,9 @@ tool needs concurrent viewers.
 | --- | --- | --- |
 | CLI path argument | None | Rollout JSONL file to read |
 | `CODEX_ROLLOUT_PATH` | None | Fallback when no CLI path is supplied |
+| `CODEX_SESSION_ID` | Current Codex task | Task identifier used when no rollout path is supplied |
+| `CODEX_THREAD_ID` | Current Codex task | Fallback task identifier when `CODEX_SESSION_ID` is absent |
+| `CODEX_HOME` | `~/.codex` | Codex root containing the sessions directory |
 | `CODEX_TRAJECTORY_UI_PORT` | Random available port | Optional fixed local Next.js port for integrations |
 | `CODEX_TRAJECTORY_BROWSER_TOKEN` | Random per launch | Optional 32–256 character browser capability for integrators |
 
@@ -179,6 +200,7 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
+npm run plugin:package
 ```
 
 Run these commands from the repository root. npm installs one lockfile for every workspace.

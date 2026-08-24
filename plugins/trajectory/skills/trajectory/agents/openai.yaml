@@ -1,0 +1,4 @@
+interface:
+  display_name: "Trajectory"
+  short_description: "Open this task's local trajectory"
+  default_prompt: "Use $trajectory to open this task's rollout in Trajectory."

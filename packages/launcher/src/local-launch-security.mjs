@@ -1,23 +1,21 @@
 import { randomBytes } from "node:crypto";
+import { createServer as createHttpServer } from "node:http";
 import {
   accessSync,
   chmodSync,
   constants as fileConstants,
   mkdtempSync,
-  realpathSync,
   rmdirSync,
-  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve, win32 } from "node:path";
+import { join, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   isLaunchToken,
   isUiHostname,
-  terminalText,
 } from "@codex-trajectory/shared/launch-protocol";
 
 export {
@@ -30,9 +28,11 @@ export {
   terminalError,
   terminalText,
 } from "@codex-trajectory/shared/launch-protocol";
+export { resolveRolloutConfig } from "./rollout-resolution.mjs";
 
 const PRIVATE_DIRECTORY_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
+const ONE_TIME_HANDOFF_LIFETIME_MS = 60_000;
 const POSIX_SYSTEM_PATH = "/usr/bin:/bin";
 const WINDOWS_ROOT_PATTERN = /^[A-Za-z]:\\Windows$/i;
 const OPENER_ENVIRONMENT_NAMES = new Set([
@@ -97,39 +97,6 @@ function allocateAvailablePort() {
 
 export async function selectUiPort(configuredValue) {
   return configuredPort(configuredValue) ?? await allocateAvailablePort();
-}
-
-export function resolveRolloutConfig({ args, env, cwd }) {
-  if (args.length > 1) {
-    throw new Error("Pass one rollout JSONL path: npm run dev -- /path/to/rollout.jsonl");
-  }
-
-  const configuredPath = args[0] || env.CODEX_ROLLOUT_PATH;
-  if (!configuredPath) {
-    throw new Error(
-      "No rollout file was supplied. Run npm run dev -- /path/to/rollout.jsonl or set CODEX_ROLLOUT_PATH.",
-    );
-  }
-
-  const resolvedPath = resolve(cwd, configuredPath);
-  let rolloutPath;
-  try {
-    rolloutPath = realpathSync(resolvedPath);
-  } catch {
-    throw new Error(`Unable to resolve the configured rollout path ${terminalText(resolvedPath)}.`);
-  }
-
-  let isFile = false;
-  try {
-    isFile = statSync(rolloutPath).isFile();
-  } catch {
-    throw new Error(`Unable to inspect the configured rollout path ${terminalText(rolloutPath)}.`);
-  }
-  if (!isFile) {
-    throw new Error(`The configured rollout path is not a file: ${terminalText(rolloutPath)}`);
-  }
-
-  return { rolloutPath };
 }
 
 function isExecutable(path) {
@@ -261,6 +228,79 @@ export function createPrivateBrowserHandoff(value) {
       removeIfPresent(directoryPath, rmdirSync);
     },
   };
+}
+
+export function createOneTimeBrowserHandoff(
+  value,
+  lifetimeMilliseconds = ONE_TIME_HANDOFF_LIFETIME_MS,
+) {
+  const viewerUrl = validateViewerUrl(value);
+  const pathToken = randomBytes(32).toString("base64url");
+
+  return new Promise((resolvePromise, reject) => {
+    let cleaned = false;
+    let consumed = false;
+    let expirationTimer;
+    const server = createHttpServer((request, response) => {
+      const address = server.address();
+      const expectedHost = address && typeof address !== "string"
+        ? `127.0.0.1:${address.port}`
+        : "";
+      const localRequest = request.socket.remoteAddress === "127.0.0.1"
+        || request.socket.remoteAddress === "::ffff:127.0.0.1";
+      const validRequest = !consumed
+        && localRequest
+        && request.method === "GET"
+        && request.headers.host === expectedHost
+        && request.url === `/open/${pathToken}`;
+
+      if (!validRequest) {
+        response.writeHead(consumed ? 410 : 404, {
+          "Cache-Control": "no-store",
+          "Content-Type": "text/plain; charset=utf-8",
+        });
+        response.end("Codex Trajectory handoff unavailable.\n");
+        return;
+      }
+
+      consumed = true;
+      response.writeHead(302, {
+        "Cache-Control": "no-store",
+        Connection: "close",
+        Location: viewerUrl,
+        "Referrer-Policy": "no-referrer",
+      });
+      response.end();
+      response.once("finish", cleanup);
+    });
+
+    function cleanup() {
+      if (cleaned) return;
+      cleaned = true;
+      if (expirationTimer) clearTimeout(expirationTimer);
+      server.close();
+    }
+
+    server.unref();
+    server.once("error", error => {
+      cleanup();
+      reject(error);
+    });
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (address === null || typeof address === "string") {
+        cleanup();
+        reject(new Error("The operating system did not allocate a handoff port."));
+        return;
+      }
+      expirationTimer = setTimeout(cleanup, lifetimeMilliseconds);
+      expirationTimer.unref();
+      resolvePromise({
+        browserUrl: `http://127.0.0.1:${address.port}/open/${pathToken}`,
+        cleanup,
+      });
+    });
+  });
 }
 
 export function sanitizedOpenerEnvironment(environment, overrides = {}) {

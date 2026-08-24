@@ -26,6 +26,8 @@
     "demo": "node packages/launcher/src/launch.mjs dev fixtures/sample-rollout.jsonl",
     "build": "node packages/launcher/src/launch.mjs build",
     "start": "node packages/launcher/src/launch.mjs start",
+    "plugin:package": "node scripts/package-plugin.mjs",
+    "plugin:install": "node scripts/install-plugin.mjs",
     "lint": "eslint .",
     "test": "vitest run",
     "typecheck": "npm run typecheck --workspaces --if-present"

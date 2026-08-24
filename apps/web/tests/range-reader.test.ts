@@ -34,6 +34,7 @@ import {
   LAUNCH_READY_HEADER,
   LAUNCH_READY_TOKEN_ENV,
   UI_HOST_ENV,
+  createOneTimeBrowserHandoff,
   createPrivateBrowserHandoff,
   createUiHostname,
   isUiHostname,
@@ -415,15 +416,18 @@ describe("CodexRangeReader", () => {
   });
 
   test("does not write the browser capability through launcher logging calls", () => {
-    const launcher = readFileSync(
+    const launchers = [
       new URL("../../../packages/launcher/src/launch.mjs", import.meta.url),
-      "utf8",
-    );
-    const loggingLines = launcher.split("\n").filter(line => /console\.(?:log|error|warn)/.test(line));
-    expect(loggingLines.join("\n")).not.toContain("browserToken");
-    expect(loggingLines.join("\n")).not.toContain("viewerUrl");
-    expect(launcher).not.toContain('|| "3000"');
-    expect(launcher).not.toContain('prefix.includes("Codex Trajectory")');
+      new URL("../../../packages/launcher/src/plugin-launch.mjs", import.meta.url),
+    ].map(url => readFileSync(url, "utf8"));
+
+    for (const launcher of launchers) {
+      const loggingLines = launcher.split("\n").filter(line => /console\.(?:log|error|warn)/.test(line));
+      expect(loggingLines.join("\n")).not.toContain("browserToken");
+      expect(loggingLines.join("\n")).not.toContain("viewerUrl");
+      expect(launcher).not.toContain('|| "3000"');
+      expect(launcher).not.toContain('prefix.includes("Codex Trajectory")');
+    }
   });
 });
 
@@ -478,6 +482,12 @@ describe("local launch protocol", () => {
     const packageManifest = JSON.parse(
       readFileSync(new URL("../../../package.json", import.meta.url), "utf8"),
     ) as { scripts: Record<string, string> };
+    const pluginManifest = JSON.parse(
+      readFileSync(
+        new URL("../../../plugins/trajectory/.codex-plugin/plugin.json", import.meta.url),
+        "utf8",
+      ),
+    ) as { name: string; interface: { displayName: string } };
     expect(launcher).toContain("NEXT_CLI_ENTRYPOINT");
     expect(launcher).toContain("resolveDesktopOpener");
     expect(launcher).toContain("cwd: VIEWER_ROOT");
@@ -488,11 +498,15 @@ describe("local launch protocol", () => {
       build: "node packages/launcher/src/launch.mjs build",
       demo: "node packages/launcher/src/launch.mjs dev fixtures/sample-rollout.jsonl",
       dev: "node packages/launcher/src/launch.mjs dev",
+      "plugin:install": "node scripts/install-plugin.mjs",
+      "plugin:package": "node scripts/package-plugin.mjs",
       start: "node packages/launcher/src/launch.mjs start",
     });
     expect(packageManifest.scripts).not.toHaveProperty("source");
     expect(packageManifest.scripts).not.toHaveProperty("dev:app");
     expect(packageManifest.scripts).not.toHaveProperty("start:app");
+    expect(pluginManifest.name).toBe("trajectory");
+    expect(pluginManifest.interface.displayName).toBe("Codex Trajectory");
     expect(existsSync(
       new URL("../../../packages/launcher/src/run-next.mjs", import.meta.url),
     )).toBe(false);
@@ -500,6 +514,67 @@ describe("local launch protocol", () => {
     expect(launcher).not.toContain('command = "powershell.exe"');
     expect(launcher).not.toContain('command = "xdg-open"');
     expect(launcher).not.toContain("spawn(npmCommand");
+  });
+
+  test("resolves the current Codex task only within its configured sessions directory", () => {
+    const codexHome = mkdtempSync(join(tmpdir(), "codex-launch-session-test-"));
+    temporaryDirectories.push(codexHome);
+    const sessionId = "01234567-89ab-cdef-0123-456789abcdef";
+    const threadId = "fedcba98-7654-3210-fedc-ba9876543210";
+    const sessionDirectory = join(codexHome, "sessions/2026/08/23");
+    mkdirSync(sessionDirectory, { recursive: true });
+    const sessionRollout = join(sessionDirectory, `rollout-session-${sessionId}.jsonl`);
+    const threadRollout = join(sessionDirectory, `rollout-thread-${threadId}.jsonl`);
+    writeFileSync(sessionRollout, "{}\n");
+    writeFileSync(threadRollout, "{}\n");
+
+    const currentTask = resolveRolloutConfig({
+      args: [],
+      env: {
+        CODEX_HOME: codexHome,
+        CODEX_SESSION_ID: sessionId,
+        CODEX_THREAD_ID: threadId,
+      },
+      cwd: REPOSITORY_ROOT,
+    });
+    expect(currentTask.rolloutPath).toBe(realpathSync(sessionRollout));
+
+    const configuredRollout = createTemporaryRollout("{}\n");
+    const configured = resolveRolloutConfig({
+      args: [],
+      env: {
+        CODEX_HOME: codexHome,
+        CODEX_ROLLOUT_PATH: configuredRollout,
+        CODEX_SESSION_ID: sessionId,
+      },
+      cwd: REPOSITORY_ROOT,
+    });
+    expect(configured.rolloutPath).toBe(realpathSync(configuredRollout));
+
+    const explicitRollout = createTemporaryRollout("{}\n");
+    const explicit = resolveRolloutConfig({
+      args: [explicitRollout],
+      env: {
+        CODEX_ROLLOUT_PATH: configuredRollout,
+        CODEX_SESSION_ID: sessionId,
+      },
+      cwd: REPOSITORY_ROOT,
+    });
+    expect(explicit.rolloutPath).toBe(realpathSync(explicitRollout));
+
+    const duplicateDirectory = join(codexHome, "sessions/2026/08/24");
+    mkdirSync(duplicateDirectory, { recursive: true });
+    writeFileSync(join(duplicateDirectory, `rollout-duplicate-${sessionId}.jsonl`), "{}\n");
+    expect(() => resolveRolloutConfig({
+      args: [],
+      env: { CODEX_HOME: codexHome, CODEX_SESSION_ID: sessionId },
+      cwd: REPOSITORY_ROOT,
+    })).toThrow("Multiple rollout files match");
+    expect(() => resolveRolloutConfig({
+      args: [],
+      env: { CODEX_HOME: codexHome, CODEX_SESSION_ID: "../outside" },
+      cwd: REPOSITORY_ROOT,
+    })).toThrow("task identifier is invalid");
   });
 
   test("allocates distinct available UI ports concurrently unless an integrator configures one", async () => {
@@ -588,6 +663,23 @@ describe("local launch protocol", () => {
 
     expect(existsSync(handoff.filePath)).toBe(false);
     expect(existsSync(handoff.directoryPath)).toBe(false);
+  });
+
+  test("exchanges the plugin capability through a single-use loopback redirect", async () => {
+    const viewerUrl = `http://${UI_HOST}:45123/#token=${BROWSER_TOKEN}`;
+    const handoff = await createOneTimeBrowserHandoff(viewerUrl);
+
+    try {
+      expect(handoff.browserUrl).toMatch(/^http:\/\/127[.]0[.]0[.]1:\d+\/open\//);
+      expect(handoff.browserUrl).not.toContain(BROWSER_TOKEN);
+      const response = await fetch(handoff.browserUrl, { redirect: "manual" });
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe(viewerUrl);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    } finally {
+      handoff.cleanup();
+    }
   });
 });
 

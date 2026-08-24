@@ -1,4 +1,8 @@
 import type { NextConfig } from "next";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -14,6 +18,11 @@ const contentSecurityPolicy = [
 
 const nextConfig: NextConfig = {
   agentRules: false,
+  images: {
+    unoptimized: true,
+  },
+  output: "standalone",
+  outputFileTracingRoot: repositoryRoot,
   poweredByHeader: false,
   transpilePackages: ["@codex-trajectory/shared"],
   async headers() {
