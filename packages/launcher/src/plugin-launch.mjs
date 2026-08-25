@@ -57,6 +57,7 @@ async function runViewer(rolloutArgument) {
   const readyToken = launchSecret(LAUNCH_READY_TOKEN_ENV);
   const uiHostname = createUiHostname();
   const viewerOrigin = `http://${uiHostname}:${uiPort}`;
+  const readinessOrigin = `http://127.0.0.1:${uiPort}`;
   const viewerUrl = `${viewerOrigin}/#token=${browserToken}`;
 
   const app = spawn(process.execPath, [SERVER_ENTRYPOINT], {
@@ -119,7 +120,7 @@ async function runViewer(rolloutArgument) {
   async function publishHandoffWhenReady() {
     for (let attempt = 0; attempt < READINESS_ATTEMPTS && !stopping; attempt += 1) {
       try {
-        const response = await fetch(`${viewerOrigin}${LAUNCH_READY_PATH}`, {
+        const response = await fetch(`${readinessOrigin}${LAUNCH_READY_PATH}`, {
           cache: "no-store",
           redirect: "error",
         });

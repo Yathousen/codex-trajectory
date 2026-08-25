@@ -367,7 +367,15 @@ async function smokeTest() {
     });
 
     const viewerUrl = await handoffViewerUrl(handoffUrl);
-    const response = await fetch(viewerUrl, { cache: "no-store", redirect: "error" });
+    const viewerRequestUrl = new URL(viewerUrl);
+    const viewerHost = viewerRequestUrl.host;
+    viewerRequestUrl.hostname = "127.0.0.1";
+    viewerRequestUrl.hash = "";
+    const response = await fetch(viewerRequestUrl, {
+      cache: "no-store",
+      headers: { host: viewerHost },
+      redirect: "error",
+    });
     const page = await response.text();
     if (response.status !== 200 || !page.includes("Codex Trajectory")) {
       throw new Error("The packaged viewer did not return the expected page.");

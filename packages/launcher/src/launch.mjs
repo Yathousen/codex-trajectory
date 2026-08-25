@@ -96,6 +96,7 @@ async function runViewer(mode, rolloutArgument) {
   ], appEnvironment);
 
   const viewerOrigin = `http://${uiHostname}:${uiPort}`;
+  const readinessOrigin = `http://127.0.0.1:${uiPort}`;
   const viewerUrl = `${viewerOrigin}/#token=${browserToken}`;
   console.log(`Starting the viewer at ${viewerOrigin}.`);
   console.log("Reading:", terminalText(basename(rolloutConfig.rolloutPath)));
@@ -201,7 +202,7 @@ async function runViewer(mode, rolloutArgument) {
   async function openViewerWhenReady() {
     for (let attempt = 0; attempt < 120 && !stopping; attempt += 1) {
       try {
-        const response = await fetch(`${viewerOrigin}${LAUNCH_READY_PATH}`, {
+        const response = await fetch(`${readinessOrigin}${LAUNCH_READY_PATH}`, {
           cache: "no-store",
           redirect: "error",
         });
