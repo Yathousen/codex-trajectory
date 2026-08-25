@@ -113,10 +113,9 @@ Ctrl-C.
 `dist/plugin-marketplace/` is ignored. It has the same marketplace and plugin directory layout that
 the release workflow publishes to the distribution branches.
 
-## Install a private Git release
+## Install a Git release
 
-The repository stays private. Configure Git credentials that can read
-`Yathousen/codex-trajectory`, then install the moving `latest` channel:
+Install the moving `latest` channel from `Yathousen/codex-trajectory`:
 
 ```bash
 codex plugin marketplace add Yathousen/codex-trajectory --ref latest

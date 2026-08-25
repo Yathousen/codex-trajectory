@@ -33,9 +33,9 @@ The skill starts the embedded server in a long-running terminal session and open
 loopback handoff in the in-app Browser by default. The user can request an external browser instead.
 Stop the launcher process with Ctrl-C when the viewer is no longer needed.
 
-## Install a private release
+## Install a Git release
 
-With authenticated Git access to `Yathousen/codex-trajectory`, install the latest channel:
+Install the latest channel from `Yathousen/codex-trajectory`:
 
 ```bash
 codex plugin marketplace add Yathousen/codex-trajectory --ref latest

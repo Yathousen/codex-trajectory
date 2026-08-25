@@ -70,7 +70,7 @@ export function writeMarketplaceReadme({ marketplaceRoot, manifest, provenance }
     "![Codex Trajectory banner](plugins/trajectory/assets/banner.png)",
     "",
     "This marketplace contains the Trajectory plugin and its prebuilt local Next.js runtime.",
-    "The repository may be private, so Git authentication must grant access before installation or update.",
+    "It is published from the public `Yathousen/codex-trajectory` Git repository.",
     "",
     "## Release provenance",
     "",
