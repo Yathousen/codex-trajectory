@@ -34,6 +34,13 @@ const MARKETPLACE_ROOT = join(REPOSITORY_ROOT, "dist/plugin-marketplace");
 const PACKAGED_PLUGIN_ROOT = join(MARKETPLACE_ROOT, "plugins", PLUGIN_NAME);
 const RUNTIME_ROOT = join(PACKAGED_PLUGIN_ROOT, "runtime");
 const SERVER_ROOT = join(RUNTIME_ROOT, "server");
+const SERVER_REFERENCE_MANIFEST_PATH = join(
+  SERVER_ROOT,
+  "apps/web/.next/server/server-reference-manifest.json",
+);
+const PRERENDER_MANIFEST_PATH = join(SERVER_ROOT, "apps/web/.next/prerender-manifest.json");
+const SERVER_ACTIONS_ENCRYPTION_KEY_PATTERN = /^[A-Za-z0-9+/]{43}=$/;
+const PREVIEW_MODE_KEY_PATTERN = /^[0-9a-f]{64}$/;
 const TEXT_EXTENSIONS = new Set([
   ".cjs",
   ".css",
@@ -219,6 +226,8 @@ function auditArtifact(provenance) {
     join(PACKAGED_PLUGIN_ROOT, "THIRD_PARTY_NOTICES.md"),
     join(RUNTIME_ROOT, "launch.mjs"),
     join(SERVER_ROOT, "apps/web/.next/BUILD_ID"),
+    SERVER_REFERENCE_MANIFEST_PATH,
+    PRERENDER_MANIFEST_PATH,
     join(SERVER_ROOT, "apps/web/server.js"),
   ];
   for (const path of requiredFiles) requireArtifactFile(path);
@@ -228,6 +237,30 @@ function auditArtifact(provenance) {
   );
   if (manifest.name !== PLUGIN_NAME || manifest.version !== provenance.manifest.version) {
     throw new Error("The packaged plugin manifest does not match the source release manifest.");
+  }
+
+  const serverReferenceManifest = JSON.parse(
+    readFileSync(SERVER_REFERENCE_MANIFEST_PATH, "utf8"),
+  );
+  const serverActionsEncryptionKey = serverReferenceManifest.encryptionKey;
+  if (
+    typeof serverActionsEncryptionKey !== "string"
+    || !SERVER_ACTIONS_ENCRYPTION_KEY_PATTERN.test(serverActionsEncryptionKey)
+  ) {
+    throw new Error("The packaged Server Actions encryption key has an unexpected format.");
+  }
+
+  const prerenderManifest = JSON.parse(readFileSync(PRERENDER_MANIFEST_PATH, "utf8"));
+  const previewManifest = prerenderManifest.preview;
+  const previewModeSigningKey = previewManifest?.previewModeSigningKey;
+  const previewModeEncryptionKey = previewManifest?.previewModeEncryptionKey;
+  if (
+    typeof previewModeSigningKey !== "string"
+    || !PREVIEW_MODE_KEY_PATTERN.test(previewModeSigningKey)
+    || typeof previewModeEncryptionKey !== "string"
+    || !PREVIEW_MODE_KEY_PATTERN.test(previewModeEncryptionKey)
+  ) {
+    throw new Error("The packaged preview mode keys have an unexpected format.");
   }
 
   const marketplace = JSON.parse(
@@ -277,7 +310,7 @@ function auditArtifact(provenance) {
     }
   }
 
-  const forbiddenNames = new Set([".env", ".env.local"]);
+  const forbiddenNames = new Set([".env", ".env.local", ".gitleaksignore", ".gitleaks.toml"]);
   for (const path of allPaths(MARKETPLACE_ROOT)) {
     const stat = lstatSync(path);
     if (stat.isSymbolicLink()) {
