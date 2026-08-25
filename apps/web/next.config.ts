@@ -3,6 +3,11 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const buildId = process.env.CODEX_TRAJECTORY_BUILD_ID;
+
+if (buildId && !/^[0-9a-f]{40}$/.test(buildId)) {
+  throw new Error("CODEX_TRAJECTORY_BUILD_ID must be a 40-character Git commit SHA.");
+}
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -18,6 +23,7 @@ const contentSecurityPolicy = [
 
 const nextConfig: NextConfig = {
   agentRules: false,
+  ...(buildId ? { generateBuildId: async () => buildId } : {}),
   images: {
     unoptimized: true,
   },

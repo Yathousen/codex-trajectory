@@ -27,7 +27,7 @@ jobs:
         run: npm run typecheck
       - name: Test
         run: npm test
-      - name: Build
-        run: npm run build
+      - name: Package plugin
+        run: npm run plugin:package
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high

@@ -20,7 +20,7 @@ its `/trajectory` skill opens the active Codex task in the in-app Browser.
 | `packages/shared` | Codex record types, classification, range reading, display helpers, and launch protocol |
 | `packages/launcher` | CLI argument handling, Next.js process lifecycle, and one-time browser handoff |
 | `plugins/trajectory` | Plugin manifest, `/trajectory` skill, and local package documentation |
-| `scripts` | Local plugin packaging, artifact checks, and bundled-server smoke testing |
+| `scripts` | Version preparation, plugin packaging, artifact checks, and bundled-server smoke testing |
 | `fixtures` | Anonymized rollout data used by the demo and tests |
 
 ## What it shows
@@ -111,7 +111,62 @@ browser instead. The server remains attached to its launcher terminal until that
 Ctrl-C.
 
 `dist/plugin-marketplace/` is ignored. It has the same marketplace and plugin directory layout that
-can later be committed to versioned Git refs, but this repository does not publish those refs yet.
+the release workflow publishes to the distribution branches.
+
+## Install a private Git release
+
+The repository stays private. Configure Git credentials that can read
+`Yathousen/codex-trajectory`, then install the moving `latest` channel:
+
+```bash
+codex plugin marketplace add Yathousen/codex-trajectory --ref latest
+codex plugin add trajectory@codex-trajectory
+```
+
+To pin an immutable release, select its `release/vX.Y.Z` branch:
+
+```bash
+codex plugin marketplace add Yathousen/codex-trajectory --ref release/v0.1.0
+codex plugin add trajectory@codex-trajectory
+```
+
+Refresh the latest channel and reinstall the plugin:
+
+```bash
+codex plugin marketplace upgrade codex-trajectory
+codex plugin add trajectory@codex-trajectory
+```
+
+To switch channels, remove the configured marketplace before adding the other ref:
+
+```bash
+codex plugin marketplace remove codex-trajectory
+codex plugin marketplace add Yathousen/codex-trajectory --ref release/v0.1.0
+codex plugin add trajectory@codex-trajectory
+```
+
+Start a new Codex task after an installation, update, or channel switch.
+
+## Release distribution
+
+| Purpose | Git ref |
+| --- | --- |
+| Source snapshot and workflow trigger | Tag `vX.Y.Z` |
+| Moving install channel | Branch `latest` |
+| Immutable install channel | Branch `release/vX.Y.Z` |
+
+Prepare a stable version before tagging it:
+
+```bash
+npm run release:prepare -- X.Y.Z
+```
+
+The command synchronizes the root package, workspace manifests, lockfile, and plugin manifest. It
+does not commit, tag, or publish. After the prepared files are committed to `main`, pushing the
+matching `vX.Y.Z` tag runs source checks and packaged-runtime smoke tests on Ubuntu, macOS, and
+Windows. The workflow then creates one artifact-only commit and atomically advances `latest` while
+creating `release/vX.Y.Z` at the same commit. Existing version branches and non-increasing versions
+are rejected; recovery uses a higher patch version.
 
 ## Production mode
 
@@ -205,7 +260,6 @@ window, not the entire source file. Searching applies to that window only.
 npm run lint
 npm run typecheck
 npm test
-npm run build
 npm run plugin:package
 ```
 

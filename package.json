@@ -28,6 +28,8 @@
     "start": "node packages/launcher/src/launch.mjs start",
     "plugin:package": "node scripts/package-plugin.mjs",
     "plugin:install": "node scripts/install-plugin.mjs",
+    "release:prepare": "node scripts/release-version.mjs prepare",
+    "release:check": "node scripts/release-version.mjs check-tag",
     "lint": "eslint .",
     "test": "vitest run",
     "typecheck": "npm run typecheck --workspaces --if-present"

@@ -14,6 +14,14 @@ import {
 import { basename, dirname, extname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import {
+  runtimePackageDirectories,
+  writeLegalNotices,
+} from "./package-plugin-legal.mjs";
+import {
+  readReleaseProvenance,
+  writeMarketplaceReadme,
+} from "./package-plugin-release.mjs";
 
 const REPOSITORY_ROOT = resolve(fileURLToPath(new URL("../", import.meta.url)));
 const PLUGIN_NAME = "trajectory";
@@ -40,9 +48,9 @@ const TEXT_EXTENSIONS = new Set([
   ".yml",
 ]);
 
-function run(command, args, cwd = REPOSITORY_ROOT) {
+function run(command, args, cwd = REPOSITORY_ROOT, environment = process.env) {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(command, args, { cwd, env: process.env, stdio: "inherit" });
+    const child = spawn(command, args, { cwd, env: environment, stdio: "inherit" });
     child.once("error", reject);
     child.once("exit", code => {
       if (code === 0) resolvePromise();
@@ -142,9 +150,10 @@ function writeMarketplace() {
   const marketplacePath = join(MARKETPLACE_ROOT, ".agents/plugins/marketplace.json");
   mkdirSync(dirname(marketplacePath), { recursive: true });
   writeFileSync(marketplacePath, `${JSON.stringify(marketplace, null, 2)}\n`);
+  return manifest;
 }
 
-function assembleArtifact() {
+function assembleArtifact(provenance) {
   if (!existsSync(STANDALONE_ROOT) || !existsSync(STATIC_ROOT)) {
     throw new Error("The Next.js standalone build is incomplete.");
   }
@@ -181,11 +190,93 @@ function assembleArtifact() {
 
   pruneOptionalImagePackages(SERVER_ROOT);
   scrubBuildPaths(SERVER_ROOT);
-  writeMarketplace();
-  copyFile(join(PACKAGED_PLUGIN_ROOT, "README.md"), join(MARKETPLACE_ROOT, "README.md"));
+  writeLegalNotices({
+    repositoryRoot: REPOSITORY_ROOT,
+    packagedPluginRoot: PACKAGED_PLUGIN_ROOT,
+    serverRoot: SERVER_ROOT,
+  });
+  const manifest = writeMarketplace();
+  writeMarketplaceReadme({
+    marketplaceRoot: MARKETPLACE_ROOT,
+    manifest,
+    provenance,
+  });
 }
 
-function auditArtifact() {
+function requireArtifactFile(path) {
+  if (!existsSync(path) || !lstatSync(path).isFile()) {
+    throw new Error(`The plugin artifact is missing a required file: ${path}`);
+  }
+}
+
+function auditArtifact(provenance) {
+  const requiredFiles = [
+    join(MARKETPLACE_ROOT, ".agents/plugins/marketplace.json"),
+    join(MARKETPLACE_ROOT, "README.md"),
+    join(PACKAGED_PLUGIN_ROOT, ".codex-plugin/plugin.json"),
+    join(PACKAGED_PLUGIN_ROOT, "ATTRIBUTION.md"),
+    join(PACKAGED_PLUGIN_ROOT, "LICENSE"),
+    join(PACKAGED_PLUGIN_ROOT, "THIRD_PARTY_NOTICES.md"),
+    join(RUNTIME_ROOT, "launch.mjs"),
+    join(SERVER_ROOT, "apps/web/.next/BUILD_ID"),
+    join(SERVER_ROOT, "apps/web/server.js"),
+  ];
+  for (const path of requiredFiles) requireArtifactFile(path);
+
+  const manifest = JSON.parse(
+    readFileSync(join(PACKAGED_PLUGIN_ROOT, ".codex-plugin/plugin.json"), "utf8"),
+  );
+  if (manifest.name !== PLUGIN_NAME || manifest.version !== provenance.manifest.version) {
+    throw new Error("The packaged plugin manifest does not match the source release manifest.");
+  }
+
+  const marketplace = JSON.parse(
+    readFileSync(join(MARKETPLACE_ROOT, ".agents/plugins/marketplace.json"), "utf8"),
+  );
+  const marketplacePlugin = marketplace.plugins?.[0];
+  if (
+    marketplace.name !== MARKETPLACE_NAME
+    || marketplace.plugins?.length !== 1
+    || marketplacePlugin?.name !== PLUGIN_NAME
+    || marketplacePlugin?.source?.source !== "local"
+    || marketplacePlugin?.source?.path !== `./plugins/${PLUGIN_NAME}`
+  ) {
+    throw new Error("The packaged marketplace manifest has an unexpected shape.");
+  }
+
+  const buildId = readFileSync(join(SERVER_ROOT, "apps/web/.next/BUILD_ID"), "utf8").trim();
+  if (buildId !== provenance.sourceSha) {
+    throw new Error(
+      `The packaged build ID ${buildId} does not match source SHA ${provenance.sourceSha}.`,
+    );
+  }
+
+  const marketplaceReadme = readFileSync(join(MARKETPLACE_ROOT, "README.md"), "utf8");
+  if (
+    !marketplaceReadme.includes(provenance.sourceSha)
+    || (provenance.sourceTag && !marketplaceReadme.includes(provenance.sourceTag))
+    || !marketplaceReadme.includes("--ref latest")
+    || !marketplaceReadme.includes(`--ref release/v${manifest.version}`)
+  ) {
+    throw new Error("The marketplace README does not contain the expected release provenance.");
+  }
+
+  const thirdPartyNotices = readFileSync(
+    join(PACKAGED_PLUGIN_ROOT, "THIRD_PARTY_NOTICES.md"),
+    "utf8",
+  );
+  for (const packageRoot of runtimePackageDirectories(SERVER_ROOT)) {
+    const packageManifest = JSON.parse(
+      readFileSync(join(packageRoot, "package.json"), "utf8"),
+    );
+    if (
+      !thirdPartyNotices.includes(packageManifest.name)
+      || !thirdPartyNotices.includes(packageManifest.version)
+    ) {
+      throw new Error(`Third-party notices omit ${packageManifest.name}@${packageManifest.version}.`);
+    }
+  }
+
   const forbiddenNames = new Set([".env", ".env.local"]);
   for (const path of allPaths(MARKETPLACE_ROOT)) {
     const stat = lstatSync(path);
@@ -291,10 +382,29 @@ async function smokeTest() {
 }
 
 async function main() {
+  const [option, ...extraOptions] = process.argv.slice(2);
+  if (extraOptions.length > 0 || (option && option !== "--audit-only")) {
+    throw new Error("Usage: node scripts/package-plugin.mjs [--audit-only]");
+  }
+  const provenance = readReleaseProvenance({
+    repositoryRoot: REPOSITORY_ROOT,
+    sourcePluginRoot: SOURCE_PLUGIN_ROOT,
+  });
+  if (option === "--audit-only") {
+    auditArtifact(provenance);
+    console.log(`Audited ${PLUGIN_NAME}@${MARKETPLACE_NAME} at ${MARKETPLACE_ROOT}`);
+    return;
+  }
+
   assertNoSharpUsage();
-  await run(process.execPath, [join(REPOSITORY_ROOT, "packages/launcher/src/launch.mjs"), "build"]);
-  assembleArtifact();
-  auditArtifact();
+  await run(
+    process.execPath,
+    [join(REPOSITORY_ROOT, "packages/launcher/src/launch.mjs"), "build"],
+    REPOSITORY_ROOT,
+    { ...process.env, CODEX_TRAJECTORY_BUILD_ID: provenance.sourceSha },
+  );
+  assembleArtifact(provenance);
+  auditArtifact(provenance);
   await smokeTest();
   console.log(`Packaged ${PLUGIN_NAME}@${MARKETPLACE_NAME} at ${MARKETPLACE_ROOT}`);
 }

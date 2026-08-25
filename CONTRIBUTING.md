@@ -23,11 +23,29 @@ Run each check and fix any failure:
 npm run lint
 npm run typecheck
 npm test
-npm run build
+npm run plugin:package
 ```
 
 Keep the range reader incremental. Tests should not need a large real rollout file. Add synthetic
 records or update the anonymized fixture instead.
+
+## Prepare a release
+
+Choose a stable semantic version and synchronize every committed version field:
+
+```bash
+npm run release:prepare -- X.Y.Z
+```
+
+The command only updates the root package, workspace manifests, lockfile, and plugin manifest. It
+does not create a commit, tag, branch, release, or published artifact. Review and commit those files
+to `main`, then create the matching source tag `vX.Y.Z` only after the commit is on `main`.
+
+Pushing that tag validates the committed versions, requires the version to be newer than `latest`,
+and packages the embedded runtime on Ubuntu, macOS, and Windows. The publishing job creates an
+artifact-only commit, advances `latest`, and creates the immutable `release/vX.Y.Z` branch in one
+atomic push. Do not move or reuse a published version branch; publish a higher patch version to
+recover from a broken release.
 
 ## Protect rollout data
 
