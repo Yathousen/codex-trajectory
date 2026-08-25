@@ -34,7 +34,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22.13.0
       - name: Validate tag, source, and version order
@@ -101,7 +101,7 @@ jobs:
             --ignore-gitleaks-allow --gitleaks-ignore-path /dev/null \
             --log-opts=HEAD .
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22.13.0
           cache: npm
@@ -139,7 +139,7 @@ jobs:
         with:
           ref: ${{ needs.validate.outputs.source_sha }}
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22.13.0
           cache: npm
@@ -200,7 +200,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ needs.validate.outputs.source_sha }}
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22.13.0
       - name: Download tested marketplace
