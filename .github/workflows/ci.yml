@@ -40,7 +40,7 @@ jobs:
             --ignore-gitleaks-allow --gitleaks-ignore-path /dev/null \
             --log-opts=HEAD .
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22.13.0
           cache: npm
