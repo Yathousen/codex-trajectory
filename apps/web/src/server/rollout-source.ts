@@ -74,7 +74,9 @@ function openPinnedRollout(): PinnedRolloutSource {
   const descriptor = openSync(rolloutPath, fileConstants.O_RDONLY | noFollow);
   try {
     const actual = fstatSync(descriptor, { bigint: true });
-    if (!actual.isFile() || actual.dev !== expected.dev || actual.ino !== expected.ino) {
+    // Windows path stats report dev=0 while fstat reports the volume serial number.
+    const sameDevice = process.platform === "win32" || actual.dev === expected.dev;
+    if (!actual.isFile() || !sameDevice || actual.ino !== expected.ino) {
       throw new Error("The configured rollout changed while it was being opened.");
     }
     return {
