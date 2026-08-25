@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { basename } from "node:path";
 import process from "node:process";
@@ -13,8 +12,8 @@ import {
   UI_HOST_ENV,
   createOneTimeBrowserHandoff,
   createUiHostname,
-  isLaunchToken,
   resolveDesktopOpener,
+  resolveLaunchSecrets,
   resolveRolloutConfig,
   sanitizedOpenerEnvironment,
   selectUiPort,
@@ -52,17 +51,6 @@ function runBuild() {
   process.on("SIGTERM", () => build.kill("SIGTERM"));
 }
 
-function launchSecret(name) {
-  const configured = process.env[name];
-  if (configured) {
-    if (!isLaunchToken(configured)) {
-      throw new Error(`${name} must be a 32 to 256 character URL-safe secret.`);
-    }
-    return configured;
-  }
-  return randomBytes(32).toString("base64url");
-}
-
 function delay(milliseconds) {
   return new Promise(resolvePromise => setTimeout(resolvePromise, milliseconds));
 }
@@ -74,8 +62,7 @@ async function runViewer(mode, rolloutArgument) {
     cwd: process.cwd(),
   });
   const uiPort = await selectUiPort(process.env.CODEX_TRAJECTORY_UI_PORT);
-  const browserToken = launchSecret("CODEX_TRAJECTORY_BROWSER_TOKEN");
-  const readyToken = launchSecret(LAUNCH_READY_TOKEN_ENV);
+  const { browserToken, readyToken } = resolveLaunchSecrets(process.env);
   const uiHostname = createUiHostname();
 
   const appEnvironment = {

@@ -9,6 +9,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -37,8 +38,10 @@ import {
   UI_HOST_ENV,
   createOneTimeBrowserHandoff,
   createUiHostname,
+  isLaunchToken,
   isUiHostname,
   resolveDesktopOpener,
+  resolveLaunchSecrets,
   resolveRolloutConfig,
   sanitizedOpenerEnvironment,
   selectUiPort,
@@ -472,6 +475,67 @@ describe("token usage", () => {
 });
 
 describe("local launch protocol", () => {
+  test("rejects aliased launch credentials before spawning either viewer", () => {
+    const equalEnvironment = {
+      CODEX_TRAJECTORY_BROWSER_TOKEN: BROWSER_TOKEN,
+      CODEX_TRAJECTORY_READY_TOKEN: BROWSER_TOKEN,
+    };
+    expect(() => resolveLaunchSecrets(equalEnvironment)).toThrow(
+      "CODEX_TRAJECTORY_BROWSER_TOKEN and CODEX_TRAJECTORY_READY_TOKEN must be different",
+    );
+
+    const rolloutPath = createTemporaryRollout("{}\n");
+    const launcherPath = fileURLToPath(
+      new URL("../../../packages/launcher/src/launch.mjs", import.meta.url),
+    );
+    const launch = spawnSync(process.execPath, [launcherPath, "start", rolloutPath], {
+      cwd: REPOSITORY_ROOT,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        ...equalEnvironment,
+        CODEX_TRAJECTORY_UI_PORT: "45123",
+      },
+    });
+    expect(launch.status).toBe(1);
+    expect(launch.stderr).toContain(
+      "CODEX_TRAJECTORY_BROWSER_TOKEN and CODEX_TRAJECTORY_READY_TOKEN must be different",
+    );
+    expect(launch.stdout).not.toContain("Starting the viewer");
+
+    const launchers = [
+      new URL("../../../packages/launcher/src/launch.mjs", import.meta.url),
+      new URL("../../../packages/launcher/src/plugin-launch.mjs", import.meta.url),
+    ].map(url => readFileSync(url, "utf8"));
+    for (const launcher of launchers) {
+      expect(launcher.indexOf("resolveLaunchSecrets(process.env)"))
+        .toBeLessThan(launcher.indexOf("const app ="));
+    }
+  });
+
+  test("keeps distinct launch credentials in separate domains", async () => {
+    const configured = resolveLaunchSecrets({
+      CODEX_TRAJECTORY_BROWSER_TOKEN: BROWSER_TOKEN,
+      CODEX_TRAJECTORY_READY_TOKEN: READY_TOKEN,
+    });
+    expect(configured).toEqual({
+      browserToken: BROWSER_TOKEN,
+      readyToken: READY_TOKEN,
+    });
+
+    const generated = resolveLaunchSecrets({});
+    expect(isLaunchToken(generated.browserToken)).toBe(true);
+    expect(isLaunchToken(generated.readyToken)).toBe(true);
+    expect(generated.browserToken).not.toBe(generated.readyToken);
+
+    const { endpoint } = configureRoute(createTemporaryRollout("{}\n"));
+    process.env[LAUNCH_READY_TOKEN_ENV] = configured.readyToken;
+    const response = await fetch(endpoint, {
+      headers: { [BROWSER_CAPABILITY_HEADER]: configured.readyToken },
+    });
+    expect(response.status).toBe(401);
+  });
+
   test("uses absolute trusted desktop openers and a system-only search path", () => {
     const anyExecutable = () => true;
     const darwin = resolveDesktopOpener("darwin", { PATH: "/task/bin" }, anyExecutable);

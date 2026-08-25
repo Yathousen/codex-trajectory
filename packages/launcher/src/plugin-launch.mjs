@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import process from "node:process";
@@ -13,7 +12,7 @@ import {
   UI_HOST_ENV,
   createOneTimeBrowserHandoff,
   createUiHostname,
-  isLaunchToken,
+  resolveLaunchSecrets,
   resolveRolloutConfig,
   selectUiPort,
   terminalError,
@@ -26,17 +25,6 @@ const SERVER_ENTRYPOINT = fileURLToPath(
 const SERVER_DIRECTORY = dirname(SERVER_ENTRYPOINT);
 const READINESS_ATTEMPTS = 120;
 const READINESS_DELAY_MS = 500;
-
-function launchSecret(name) {
-  const configured = process.env[name];
-  if (configured) {
-    if (!isLaunchToken(configured)) {
-      throw new Error(`${name} must be a 32 to 256 character URL-safe secret.`);
-    }
-    return configured;
-  }
-  return randomBytes(32).toString("base64url");
-}
 
 function delay(milliseconds) {
   return new Promise(resolvePromise => setTimeout(resolvePromise, milliseconds));
@@ -53,8 +41,7 @@ async function runViewer(rolloutArgument) {
     cwd: process.cwd(),
   });
   const uiPort = await selectUiPort(process.env.CODEX_TRAJECTORY_UI_PORT);
-  const browserToken = launchSecret("CODEX_TRAJECTORY_BROWSER_TOKEN");
-  const readyToken = launchSecret(LAUNCH_READY_TOKEN_ENV);
+  const { browserToken, readyToken } = resolveLaunchSecrets(process.env);
   const uiHostname = createUiHostname();
   const viewerOrigin = `http://${uiHostname}:${uiPort}`;
   const readinessOrigin = `http://127.0.0.1:${uiPort}`;

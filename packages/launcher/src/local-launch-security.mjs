@@ -6,6 +6,7 @@ import { win32 } from "node:path";
 import {
   isLaunchToken,
   isUiHostname,
+  LAUNCH_READY_TOKEN_ENV,
 } from "@codex-trajectory/shared/launch-protocol";
 
 export {
@@ -23,6 +24,7 @@ export { resolveRolloutConfig } from "./rollout-resolution.mjs";
 const ONE_TIME_HANDOFF_LIFETIME_MS = 60_000;
 const POSIX_SYSTEM_PATH = "/usr/bin:/bin";
 const WINDOWS_ROOT_PATTERN = /^[A-Za-z]:\\Windows$/i;
+const BROWSER_TOKEN_ENV = "CODEX_TRAJECTORY_BROWSER_TOKEN";
 const OPENER_ENVIRONMENT_NAMES = new Set([
   "APPDATA",
   "COMSPEC",
@@ -52,6 +54,26 @@ const OPENER_ENVIRONMENT_NAMES = new Set([
 
 export function createUiHostname() {
   return `codex-${randomBytes(16).toString("hex")}.localhost`;
+}
+
+function launchSecret(environment, name) {
+  const configured = environment[name];
+  if (configured) {
+    if (!isLaunchToken(configured)) {
+      throw new Error(`${name} must be a 32 to 256 character URL-safe secret.`);
+    }
+    return configured;
+  }
+  return randomBytes(32).toString("base64url");
+}
+
+export function resolveLaunchSecrets(environment) {
+  const browserToken = launchSecret(environment, BROWSER_TOKEN_ENV);
+  const readyToken = launchSecret(environment, LAUNCH_READY_TOKEN_ENV);
+  if (browserToken === readyToken) {
+    throw new Error(`${BROWSER_TOKEN_ENV} and ${LAUNCH_READY_TOKEN_ENV} must be different.`);
+  }
+  return { browserToken, readyToken };
 }
 
 function configuredPort(value) {
