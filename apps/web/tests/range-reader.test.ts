@@ -20,7 +20,13 @@ import { GET as readinessGet } from "../src/app/api/ready/route";
 import { GET as threadDataGet, HEAD as threadDataHead } from "../src/app/api/thread-data/route";
 import { BROWSER_CAPABILITY_HEADER } from "@codex-trajectory/shared/browser-capability";
 import { classifyCodexRecord } from "@codex-trajectory/shared/classify";
-import { CodexRangeReader, fetchRecord, fetchSourceMetadata } from "@codex-trajectory/shared/range-reader";
+import {
+  chronologicalOlderPage,
+  CodexRangeReader,
+  DEFAULT_PAGE_SIZE,
+  fetchRecord,
+  fetchSourceMetadata,
+} from "@codex-trajectory/shared/range-reader";
 import { recordInputValue, recordOutputValue } from "@codex-trajectory/shared/record-details";
 import {
   cleanErrorMessage,
@@ -32,6 +38,7 @@ import {
 } from "@codex-trajectory/shared/text";
 import { latestTokenUsageSummary } from "@codex-trajectory/shared/token-usage";
 import { deriveDisplayEvents, mergeTrajectoryEventWindow } from "@codex-trajectory/shared/trajectory-model";
+import type { TrajectoryEvent } from "@codex-trajectory/shared/types";
 import { resetRolloutSourceForTests } from "../src/server/rollout-source";
 import {
   LAUNCH_READY_HEADER,
@@ -145,6 +152,34 @@ describe("CodexRangeReader", () => {
     expect(events[0]?.preview).toContain("Synthetic message 129");
     expect(events.at(-1)?.preview).toContain("Synthetic message 0");
     expect(new Set(events.map(event => event.ref.start)).size).toBe(lines.length);
+  });
+
+  test("merges older pages chronologically without mutating reverse-reader results", async () => {
+    const lines = Array.from({ length: 165 }, (_, index) => userRecord(index));
+    const { endpoint } = configureRoute(createTemporaryRollout(`${lines.join("\n")}\n`));
+    const reader = new CodexRangeReader(await sourceMetadata(endpoint), readerOptions());
+    let events: TrajectoryEvent[] = [];
+
+    while (reader.hasOlder) {
+      const newestFirstPage = await reader.readOlderPage(DEFAULT_PAGE_SIZE);
+      const originalOrder = newestFirstPage.map(event => event.id);
+      const chronologicalPage = chronologicalOlderPage(newestFirstPage);
+      const currentEvents = events;
+      const update = () => mergeTrajectoryEventWindow(
+        currentEvents,
+        chronologicalPage,
+        "prepend",
+      );
+
+      expect(update()).toEqual(update());
+      expect(newestFirstPage.map(event => event.id)).toEqual(originalOrder);
+      events = update();
+    }
+
+    expect(events).toHaveLength(lines.length);
+    for (const [index, event] of events.entries()) {
+      expect(event.preview).toContain(`Synthetic message ${index}`);
+    }
   });
 
   test("holds an appended partial line until its newline arrives", async () => {

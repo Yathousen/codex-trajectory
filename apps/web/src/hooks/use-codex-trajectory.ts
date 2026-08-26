@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  chronologicalOlderPage,
   CodexRangeReader,
   DEFAULT_PAGE_SIZE,
   fetchSourceMetadata,
@@ -45,10 +46,12 @@ export function useCodexTrajectory(browserCapability: string): CodexTrajectorySt
     loadingOlderRef.current = true;
     setLoadingOlder(true);
     try {
-      const page = await reader.readOlderPage(DEFAULT_PAGE_SIZE);
+      const page = chronologicalOlderPage(
+        await reader.readOlderPage(DEFAULT_PAGE_SIZE),
+      );
       if (!mountedRef.current) return false;
       if (page.length) {
-        setEvents(current => mergeTrajectoryEventWindow(current, page.reverse(), "prepend"));
+        setEvents(current => mergeTrajectoryEventWindow(current, page, "prepend"));
       }
       setHasOlder(reader.hasOlder);
       setBytesRead(reader.bytesReadFromInitialTail);
@@ -77,10 +80,12 @@ export function useCodexTrajectory(browserCapability: string): CodexTrajectorySt
         if (cancelled) return;
         const reader = new CodexRangeReader(metadata, { browserCapability });
         readerRef.current = reader;
-        const page = await reader.readOlderPage(DEFAULT_PAGE_SIZE);
+        const page = chronologicalOlderPage(
+          await reader.readOlderPage(DEFAULT_PAGE_SIZE),
+        );
         if (cancelled) return;
         setSource(metadata);
-        setEvents(page.reverse());
+        setEvents(page);
         setHasOlder(reader.hasOlder);
         setBytesRead(reader.bytesReadFromInitialTail);
 

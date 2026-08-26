@@ -33,6 +33,12 @@ export interface RangeReaderOptions {
 
 const decoder = new TextDecoder("utf-8");
 
+export function chronologicalOlderPage(
+  newestFirstPage: readonly TrajectoryEvent[],
+): TrajectoryEvent[] {
+  return [...newestFirstPage].reverse();
+}
+
 function decodeHeader(value: string | null, fallback: string): string {
   if (!value) return fallback;
   try {
