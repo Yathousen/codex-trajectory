@@ -3,6 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchRecord } from "@codex-trajectory/shared/range-reader";
 import {
+  recordInputValue,
+  recordOutputValue,
+} from "@codex-trajectory/shared/record-details";
+import {
   asObject,
   cleanErrorMessage,
   displayJson,
@@ -34,15 +38,12 @@ function limitedText(value: unknown): string {
 }
 
 function inputValue(record: RawCodexRecord | null): unknown {
-  const payload = asObject(record?.payload);
-  return payload.arguments ?? payload.input ?? payload.content ?? payload.message ?? "No input is attached to this record.";
+  return recordInputValue(record) ?? "No input is attached to this record.";
 }
 
 function outputValue(record: RawCodexRecord | null, linkedOutput: RawCodexRecord | null): unknown {
-  const linkedPayload = asObject(linkedOutput?.payload);
-  if (linkedOutput) return linkedPayload.output ?? linkedPayload.result ?? linkedPayload;
-  const payload = asObject(record?.payload);
-  return payload.output ?? payload.result ?? "No output is attached to this record.";
+  if (linkedOutput) return recordOutputValue(linkedOutput) ?? asObject(linkedOutput.payload);
+  return recordOutputValue(record) ?? "No output is attached to this record.";
 }
 
 export function TrajectoryInspector({ browserCapability, endpoint, event, link, onClose }: TrajectoryInspectorProps) {
@@ -123,7 +124,7 @@ export function TrajectoryInspector({ browserCapability, endpoint, event, link, 
           <>
             <dl className="overview-list">
               <div><dt>Hierarchy</dt><dd>{event.kind} › {event.subtype}</dd></div>
-              <div><dt>Status</dt><dd>{linkedOutput ? "Completed" : event.status ?? (event.isCall ? "No linked output" : "Recorded")}</dd></div>
+              <div><dt>Status</dt><dd>{event.status ?? (linkedOutput ? "Completed" : event.isCall ? "No linked output" : "Recorded")}</dd></div>
               <div><dt>Turn / step</dt><dd>{`${event.turnNumber ?? "Between"} / ${event.step}`}</dd></div>
               <div><dt>Duration</dt><dd>{formatDuration(link?.durationMs ?? event.explicitDurationMs)}</dd></div>
               <div><dt>Record size</dt><dd>{formatBytes(event.ref.end - event.ref.start)}</dd></div>

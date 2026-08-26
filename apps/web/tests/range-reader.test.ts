@@ -21,6 +21,7 @@ import { GET as threadDataGet, HEAD as threadDataHead } from "../src/app/api/thr
 import { BROWSER_CAPABILITY_HEADER } from "@codex-trajectory/shared/browser-capability";
 import { classifyCodexRecord } from "@codex-trajectory/shared/classify";
 import { CodexRangeReader, fetchRecord, fetchSourceMetadata } from "@codex-trajectory/shared/range-reader";
+import { recordInputValue, recordOutputValue } from "@codex-trajectory/shared/record-details";
 import {
   cleanErrorMessage,
   cleanInlineText,
@@ -30,7 +31,7 @@ import {
   schemaSummary,
 } from "@codex-trajectory/shared/text";
 import { latestTokenUsageSummary } from "@codex-trajectory/shared/token-usage";
-import { mergeTrajectoryEventWindow } from "@codex-trajectory/shared/trajectory-model";
+import { deriveDisplayEvents, mergeTrajectoryEventWindow } from "@codex-trajectory/shared/trajectory-model";
 import { resetRolloutSourceForTests } from "../src/server/rollout-source";
 import {
   LAUNCH_READY_HEADER,
@@ -416,6 +417,175 @@ describe("CodexRangeReader", () => {
     expect(event.callId).toBeNull();
     expect(event.preview.length).toBeLessThanOrEqual(220);
     expect(event.searchText.length).toBeLessThanOrEqual(505);
+  });
+
+  test("classifies completed lifecycle items from their nested records", () => {
+    const cases = [
+      {
+        item: { type: "UserMessage", content: [{ type: "input_text", text: "Inspect the page" }] },
+        expected: { kind: "user", lane: "user", label: "USER", title: "User message completed", status: null },
+      },
+      {
+        item: { type: "AgentMessage", phase: "final_answer", content: [{ type: "output_text", text: "Done" }] },
+        expected: { kind: "assistant", lane: "assistant", label: "FINAL", title: "Final response completed", status: null },
+      },
+      {
+        item: { type: "Reasoning", summary_text: "Trace the classifier" },
+        expected: { kind: "assistant", lane: "assistant", label: "THINKING", title: "Reasoning completed", status: null },
+      },
+      {
+        item: {
+          type: "CommandExecution",
+          status: "failed",
+          command: ["/bin/zsh", "-lc", "npm test"],
+          duration: { secs: 1, nanos: 250_000_000 },
+        },
+        expected: {
+          kind: "tool",
+          lane: "tools",
+          label: "ERROR",
+          title: "Terminal command failed",
+          status: "failed",
+          explicitDurationMs: 1_250,
+          preview: "/bin/zsh -lc npm test",
+        },
+      },
+      {
+        item: {
+          type: "McpToolCall",
+          status: "completed",
+          server: "node_repl",
+          tool: "js",
+          arguments: { code: "1 + 1" },
+          duration: { secs: 0, nanos: 425_000_000 },
+        },
+        expected: {
+          kind: "subtool",
+          lane: "tools",
+          label: "MCP TOOL",
+          title: "MCP completed · node_repl.js",
+          status: "completed",
+          explicitDurationMs: 425,
+        },
+      },
+      {
+        item: {
+          type: "DynamicToolCall",
+          success: false,
+          namespace: "codex_app",
+          tool: "create_thread",
+          arguments: {},
+        },
+        expected: {
+          kind: "subtool",
+          lane: "tools",
+          label: "ERROR",
+          title: "Tool failed · codex_app.create_thread",
+          status: "failed",
+        },
+      },
+    ];
+
+    for (const [index, { item, expected }] of cases.entries()) {
+      const event = classifyCodexRecord({
+        type: "event_msg",
+        payload: { type: "item_completed", item, turn_id: "turn-1" },
+      }, { start: index, end: index + 1 });
+
+      expect(event).toMatchObject({ ...expected, turnBoundary: null, turnId: "turn-1" });
+    }
+
+    const turnComplete = classifyCodexRecord({
+      type: "event_msg",
+      payload: { type: "task_complete", turn_id: "turn-1", duration_ms: 900 },
+    }, { start: 100, end: 101 });
+    expect(turnComplete).toMatchObject({
+      kind: "system",
+      label: "TURN",
+      title: "Turn completed",
+      turnBoundary: "end",
+      explicitDurationMs: 900,
+    });
+  });
+
+  test("preserves developer roles and matches result hierarchy to each tool call", () => {
+    const developerMessage = classifyCodexRecord({
+      type: "response_item",
+      payload: {
+        type: "message",
+        role: "developer",
+        content: [{ type: "input_text", text: "Use the repository instructions" }],
+      },
+    }, { start: 0, end: 1 });
+    expect(developerMessage).toMatchObject({
+      kind: "context",
+      lane: "assistant",
+      label: "DEVELOPER",
+      title: "Developer message",
+    });
+
+    const events = [
+      classifyCodexRecord({
+        type: "response_item",
+        payload: { type: "custom_tool_call", input: "await tools.exec_command({})", call_id: "direct" },
+      }, { start: 1, end: 2 }),
+      classifyCodexRecord({
+        type: "response_item",
+        payload: { type: "custom_tool_call_output", output: "done", call_id: "direct" },
+      }, { start: 2, end: 3 }),
+      classifyCodexRecord({
+        type: "response_item",
+        payload: { type: "custom_tool_call", input: "await tools.mcp__node_repl__js({})", call_id: "nested" },
+      }, { start: 3, end: 4 }),
+      classifyCodexRecord({
+        type: "response_item",
+        payload: { type: "custom_tool_call_output", output: "done", call_id: "nested" },
+      }, { start: 4, end: 5 }),
+      classifyCodexRecord({
+        type: "response_item",
+        payload: { type: "custom_tool_call_output", output: "orphaned", call_id: "orphaned" },
+      }, { start: 5, end: 6 }),
+    ];
+
+    expect(deriveDisplayEvents(events).map(event => event.kind)).toEqual([
+      "tool",
+      "tool",
+      "subtool",
+      "subtool",
+      "tool",
+    ]);
+  });
+
+  test("reads input and output from completed nested items", () => {
+    const commandRecord = {
+      type: "event_msg",
+      payload: {
+        type: "item_completed",
+        item: {
+          type: "CommandExecution",
+          command: "npm test",
+          formatted_output: "2 tests passed",
+        },
+      },
+    };
+    expect(recordInputValue(commandRecord)).toBe("npm test");
+    expect(recordOutputValue(commandRecord)).toBe("2 tests passed");
+
+    const mcpRecord = {
+      type: "event_msg",
+      payload: {
+        type: "item_completed",
+        item: {
+          type: "McpToolCall",
+          arguments: { code: "1 + 1" },
+          result: { content: [{ type: "text", text: "2" }] },
+        },
+      },
+    };
+    expect(recordInputValue(mcpRecord)).toEqual({ code: "1 + 1" });
+    expect(recordOutputValue(mcpRecord)).toEqual({
+      content: [{ type: "text", text: "2" }],
+    });
   });
 
   test("uses one-time handoffs without writing the browser capability through logging calls", () => {

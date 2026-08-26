@@ -1,4 +1,5 @@
-import { asObject, cleanInlineText, firstText, numberValue, stringValue } from "./text";
+import { completedItem, recordDurationMs, recordStatus } from "./record-details";
+import { asObject, cleanInlineText, firstText, stringValue } from "./text";
 import { readTokenUsage } from "./token-usage";
 import type { ByteRange, RawCodexRecord, TrajectoryEvent, TrajectoryKind, TrajectoryLane } from "./types";
 
@@ -14,6 +15,7 @@ interface Classification {
 
 const MAX_TOOL_SCAN_CHARS = 4_096;
 const MAX_TOOL_NAME_CHARS = 80;
+const MAX_COMMAND_PARTS = 16;
 const MAX_TYPE_CHARS = 120;
 const MAX_IDENTIFIER_CHARS = 512;
 const MAX_TIMESTAMP_CHARS = 128;
@@ -28,6 +30,18 @@ function boundedProtocolString(value: unknown, maxChars: number): string | null 
 function boundedDisplayString(value: unknown, maxChars: number): string | null {
   const text = cleanInlineText(value, maxChars);
   return text || null;
+}
+
+function commandPreview(value: unknown): string {
+  if (!Array.isArray(value)) return firstText(value);
+  return cleanInlineText(
+    value
+      .slice(0, MAX_COMMAND_PARTS)
+      .map(part => cleanInlineText(part, MAX_TOOL_NAME_CHARS))
+      .filter(Boolean)
+      .join(" "),
+    MAX_PREVIEW_CHARS,
+  );
 }
 
 function detectTool(value: unknown, fallback: string): { title: string; subtool: boolean } {
@@ -59,6 +73,9 @@ function classifyResponseItem(payload: Record<string, unknown>, subtype: string)
       const final = payload.phase === "final_answer";
       return { kind: "assistant", lane: "assistant", label: final ? "FINAL" : "ASSISTANT", title: final ? "Final response" : "Assistant message", preview: firstText(payload.content) || "Assistant response" };
     }
+    if (role === "developer") {
+      return { kind: "context", lane: "assistant", label: "DEVELOPER", title: "Developer message", preview: firstText(payload.content) || "Developer instructions" };
+    }
   }
 
   if (subtype === "reasoning") {
@@ -81,10 +98,76 @@ function classifyResponseItem(payload: Record<string, unknown>, subtype: string)
   }
 
   if (subtype === "custom_tool_call_output" || subtype === "function_call_output") {
-    return { kind: "subtool", lane: "tools", label: "RESULT", title: "Tool result", preview: firstText(payload.output) || "Returned output is available", isOutput: true };
+    return { kind: "tool", lane: "tools", label: "RESULT", title: "Tool result", preview: firstText(payload.output) || "Returned output is available", isOutput: true };
   }
 
   return { kind: "system", lane: "assistant", label: "ITEM", title: subtype || "Response item", preview: firstText(payload) || "Persisted response item" };
+}
+
+function classifyCompletedItem(payload: Record<string, unknown>): Classification {
+  const item = completedItem(payload);
+  const itemType = boundedProtocolString(item.type, MAX_TYPE_CHARS) ?? "Item";
+  const status = recordStatus(payload);
+  const failed = status === "failed";
+
+  switch (itemType) {
+    case "UserMessage":
+      return { kind: "user", lane: "user", label: "USER", title: "User message completed", preview: firstText(item.content) || "User message completed" };
+    case "AgentMessage": {
+      const final = item.phase === "final_answer";
+      return {
+        kind: "assistant",
+        lane: "assistant",
+        label: final ? "FINAL" : "ASSISTANT",
+        title: final ? "Final response completed" : "Assistant message completed",
+        preview: firstText(item.content) || "Assistant message completed",
+      };
+    }
+    case "Reasoning":
+      return { kind: "assistant", lane: "assistant", label: "THINKING", title: "Reasoning completed", preview: firstText(item.summary_text ?? item.raw_content) || "Reasoning completed" };
+    case "CommandExecution":
+      return {
+        kind: "tool",
+        lane: "tools",
+        label: failed ? "ERROR" : "TOOL",
+        title: failed ? "Terminal command failed" : "Terminal command completed",
+        preview: commandPreview(item.command)
+          || firstText(item.parsed_cmd ?? item.formatted_output)
+          || `Terminal command ${failed ? "failed" : "completed"}`,
+      };
+    case "McpToolCall": {
+      const server = boundedDisplayString(item.server, MAX_TOOL_NAME_CHARS) ?? "server";
+      const tool = boundedDisplayString(item.tool, MAX_TOOL_NAME_CHARS) ?? "tool";
+      return {
+        kind: "subtool",
+        lane: "tools",
+        label: failed ? "ERROR" : "MCP TOOL",
+        title: `MCP ${failed ? "failed" : "completed"} · ${server}.${tool}`,
+        preview: firstText(item.arguments ?? item.result)
+          || `MCP tool ${failed ? "failed" : "completed"}`,
+      };
+    }
+    case "DynamicToolCall": {
+      const namespace = boundedDisplayString(item.namespace, MAX_TOOL_NAME_CHARS) ?? "tool";
+      const tool = boundedDisplayString(item.tool, MAX_TOOL_NAME_CHARS) ?? "call";
+      return {
+        kind: "subtool",
+        lane: "tools",
+        label: failed ? "ERROR" : "SUBTOOL",
+        title: `Tool ${failed ? "failed" : "completed"} · ${namespace}.${tool}`,
+        preview: firstText(item.arguments ?? item.content_items)
+          || `Tool ${failed ? "failed" : "completed"}`,
+      };
+    }
+    default:
+      return {
+        kind: "system",
+        lane: "assistant",
+        label: failed ? "ERROR" : "ITEM",
+        title: `${cleanInlineText(itemType, MAX_TYPE_CHARS) || "Item"} ${failed ? "failed" : "completed"}`,
+        preview: firstText(item) || "Item completed",
+      };
+  }
 }
 
 function classifyEventMessage(payload: Record<string, unknown>, subtype: string): Classification {
@@ -121,8 +204,9 @@ function classifyEventMessage(payload: Record<string, unknown>, subtype: string)
           ? `Turn ${boundedDisplayString(payload.turn_id, MAX_IDENTIFIER_CHARS)}`
           : "Task processing started",
       };
-    case "task_complete":
     case "item_completed":
+      return classifyCompletedItem(payload);
+    case "task_complete":
       return { kind: "system", lane: "assistant", label: "TURN", title: "Turn completed", preview: firstText(payload.last_agent_message ?? payload) || "Task processing completed" };
     case "context_compacted":
       return { kind: "compacted", lane: "assistant", label: "COMPACTED", title: "Context compacted", preview: firstText(payload) || "Conversation history was compacted" };
@@ -154,7 +238,7 @@ export function classifyCodexRecord(record: RawCodexRecord, ref: ByteRange, pars
 
   const callId = boundedProtocolString(payload.call_id, MAX_IDENTIFIER_CHARS);
   const turnId = boundedProtocolString(payload.turn_id, MAX_IDENTIFIER_CHARS);
-  const explicitDuration = numberValue(payload.duration_ms) ?? numberValue(payload.duration);
+  const explicitDuration = recordDurationMs(payload);
   const usageInfo = asObject(payload.info);
   const incrementalTokenUsage = subtype === "token_count"
     ? readTokenUsage(usageInfo.last_token_usage)
@@ -188,7 +272,7 @@ export function classifyCodexRecord(record: RawCodexRecord, ref: ByteRange, pars
     callId,
     turnId,
     turnBoundary,
-    status: boundedDisplayString(payload.status, MAX_TYPE_CHARS),
+    status: boundedDisplayString(recordStatus(payload), MAX_TYPE_CHARS),
     isCall: classification.isCall === true,
     isOutput: classification.isOutput === true,
     explicitDurationMs: explicitDuration,

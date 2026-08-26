@@ -31,11 +31,28 @@ function startsImplicitTurn(event: TrajectoryEvent): boolean {
 }
 
 export function deriveDisplayEvents(events: readonly TrajectoryEvent[]): DisplayTrajectoryEvent[] {
+  const callKinds = new Map<string, TrajectoryEvent["kind"]>();
+  for (const event of events) {
+    if (
+      event.isCall
+      && event.callId
+      && (event.kind === "tool" || event.kind === "subtool")
+    ) {
+      callKinds.set(event.callId, event.kind);
+    }
+  }
+
   let turnNumber = 0;
   let currentTurn: { key: string; number: number } | null = null;
   let step = 0;
 
-  return events.map(event => {
+  return events.map(originalEvent => {
+    const matchedCallKind = originalEvent.isOutput && originalEvent.callId
+      ? callKinds.get(originalEvent.callId)
+      : undefined;
+    const event = matchedCallKind && matchedCallKind !== originalEvent.kind
+      ? { ...originalEvent, kind: matchedCallKind }
+      : originalEvent;
     if (event.turnBoundary === "start") {
       turnNumber += 1;
       currentTurn = { key: event.turnId ?? `turn-${event.id}`, number: turnNumber };

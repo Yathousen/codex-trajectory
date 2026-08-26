@@ -8,6 +8,7 @@
     "./classify": "./src/classify.ts",
     "./launch-protocol": "./src/launch-protocol.mjs",
     "./range-reader": "./src/range-reader.ts",
+    "./record-details": "./src/record-details.ts",
     "./text": "./src/text.ts",
     "./token-usage": "./src/token-usage.ts",
     "./trajectory-model": "./src/trajectory-model.ts",
