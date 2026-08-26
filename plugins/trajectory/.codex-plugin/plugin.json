@@ -1,0 +1,32 @@
+{
+  "name": "trajectory",
+  "version": "0.1.0",
+  "description": "Launch and inspect local trajectory rollouts.",
+  "author": {
+    "name": "yathousen",
+    "url": "https://github.com/Yathousen"
+  },
+  "homepage": "https://github.com/Yathousen/codex-trajectory",
+  "repository": "https://github.com/Yathousen/codex-trajectory",
+  "license": "MIT",
+  "keywords": [
+    "trajectory",
+    "rollout",
+    "viewer"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Codex Trajectory",
+    "shortDescription": "Inspect local rollout trajectories.",
+    "longDescription": "Open a local rollout in Trajectory and inspect its events, tool calls, and token usage.",
+    "developerName": "yathousen",
+    "category": "Developer Tools",
+    "capabilities": [],
+    "brandColor": "#6CA5FF",
+    "composerIcon": "./assets/composer-icon.png",
+    "logo": "./assets/logo.png",
+    "defaultPrompt": [
+      "Use $trajectory to open this task's rollout."
+    ]
+  }
+}

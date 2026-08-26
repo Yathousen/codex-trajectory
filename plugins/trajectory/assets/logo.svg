@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
+  <title id="title">Codex Trajectory logo</title>
+  <rect x="32" y="32" width="960" height="960" rx="220" fill="#171819"/>
+  <rect x="170" y="184" width="684" height="656" rx="116" fill="#1C1D1F" stroke="#37393F" stroke-width="28"/>
+
+  <g fill="#282A2E">
+    <rect x="236" y="250" width="552" height="112" rx="38"/>
+    <rect x="236" y="462" width="552" height="112" rx="38"/>
+    <rect x="236" y="674" width="552" height="112" rx="38"/>
+  </g>
+
+  <path d="M210 306H322C398 306 420 430 512 518" fill="none" stroke="#6CA5FF" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M512 518C590 594 618 718 702 718" fill="none" stroke="#B47BD5" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M702 718H814" fill="none" stroke="#E39331" stroke-width="52" stroke-linecap="round"/>
+
+  <g stroke="#1C1D1F" stroke-width="24">
+    <circle cx="322" cy="306" r="58" fill="#6CA5FF"/>
+    <circle cx="512" cy="518" r="58" fill="#B47BD5"/>
+    <circle cx="702" cy="718" r="58" fill="#E39331"/>
+  </g>
+</svg>

@@ -1,0 +1,38 @@
+{
+  "name": "Codex Trajectory logo exports",
+  "version": 1,
+  "source": {
+    "file": "./logo.svg",
+    "width": 1024,
+    "height": 1024,
+    "sha256": "4431590a3df9c3d8daf7a4bc39c5be537b03186c091a8afb1334e576ea8b7631"
+  },
+  "exports": [
+    {
+      "file": "./logo.png",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 41495,
+      "sha256": "25ef804ed7fa46755c59841194be847172e691d45a8340be5253e7ff1a64a37e"
+    },
+    {
+      "file": "./composer-icon.png",
+      "width": 256,
+      "height": 256,
+      "bytes": 7666,
+      "sha256": "7843bf1fbc3b57c8deead21656315ca1952448748c90d5b62bf5b1f192a9672b"
+    }
+  ],
+  "transparency": {
+    "alpha": true,
+    "cornerRgba": [0, 0, 0, 0]
+  },
+  "renderer": {
+    "name": "sharp",
+    "version": "0.35.3",
+    "settings": {
+      "compressionLevel": 9,
+      "adaptiveFiltering": false
+    }
+  }
+}
