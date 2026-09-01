@@ -176,7 +176,7 @@ jobs:
             --ignore-gitleaks-allow --gitleaks-ignore-path /dev/null .
       - name: Preserve tested Ubuntu marketplace
         if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: plugin-marketplace
           path: dist/plugin-marketplace/
