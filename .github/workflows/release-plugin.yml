@@ -204,7 +204,7 @@ jobs:
         with:
           node-version: 22.13.0
       - name: Download tested marketplace
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: plugin-marketplace
           path: dist/plugin-marketplace
